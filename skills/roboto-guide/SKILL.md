@@ -31,7 +31,7 @@ This skill does not know which agent is reading it, so it names capabilities rat
 - **Run shell commands** and read their output, for the docs lookup script and for `uv` or a Python virtual environment.
 - **Read files**, for the references alongside this file.
 - **Write files**, when the user wants a script saved.
-- **Fetch a web page**, optionally. The bundled script covers the docs at www.roboto.ai/docs without a fetch tool; a fetch tool helps for GitHub and PyPI.
+- **Fetch a web page**, optionally. The bundled script covers the docs at www.roboto.ai/docs without a fetch tool; a fetch tool helps for GitHub and PyPI. If you can fetch but not run the script, add `.md` to any docs page URL for its Markdown (`https://www.roboto.ai/docs/learn/sdk.md`), and use `https://www.roboto.ai/docs/llms.txt` to find a page.
 
 Nothing else is required. `uv` is the preferred runner because it resolves the latest SDK on every run and supplies a new enough Python when the system lacks one. Without it, build one virtual environment for the session as `references/sdk-cookbook.md` ("Without uv") shows, and use its interpreter wherever this file says `uv run`. If neither `uv` nor Python 3.11 is available, install `uv` first; the cookbook lists the one-line installers.
 
