@@ -139,4 +139,4 @@ Then run `/mcp` inside Claude Code (or `claude mcp login roboto`) to finish the 
 
 ## Where to get help
 
-The docs are at https://docs.roboto.ai. Email info@roboto.ai, or join the community Discord linked from the SDK README.
+The docs are at https://www.roboto.ai/docs. Email info@roboto.ai, or join the community Discord linked from the SDK README.

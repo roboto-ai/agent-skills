@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
-"""Resolve names to pages on docs.roboto.ai and print pages as text.
+"""Resolve names to pages on the Roboto docs and print pages as Markdown.
 
-docs.roboto.ai is built with Sphinx, which publishes two artifacts this script
-relies on:
+The docs live at https://www.roboto.ai/docs, a Blume site that publishes three
+things this script relies on:
 
-* ``objects.inv``, a zlib-compressed index of every documented page, Python
-  symbol, and CLI option, each with the URL that documents it.
-* ``_sources/<page>.rst.txt``, the reStructuredText source of every page.
+* ``llms.txt``, one ``- [title](url)`` line for every page, including one for
+  each Python SDK module, titled with its import path (``roboto.domain.datasets``).
+* ``llms-full.txt``, every page's Markdown in one file, each page opening with
+  a ``# <title>`` line and a ``Source: <url>`` line. ``search`` builds its index
+  from the page titles and headings in it.
+* ``<page url>.md``, the raw Markdown of any one page.
 
 Subcommands:
 
-  search <term> [<term> ...]   List inventory entries whose name or title
-                               contains every term (case-insensitive), with
-                               the URL of each.
-  fetch <target>               Print one page, or one symbol's section of a
-                               page, as text. ``target`` is a page path
-                               (``learn/sdk``), a URL under docs.roboto.ai, or
-                               a symbol name from ``search``
-                               (``roboto.Dataset.from_id``).
+  search <term> [<term> ...]   List pages, sections, SDK symbols, and CLI
+                               commands whose name or title contains every
+                               term (case-insensitive), with the URL of each.
+  fetch <target>               Print one page, or one symbol's, command's, or
+                               section's part of a page, as Markdown.
+                               ``target`` is a page path (``learn/sdk``), a URL
+                               under www.roboto.ai/docs (old docs.roboto.ai
+                               URLs are accepted too), ``page#anchor``, a
+                               Python name (``roboto.Dataset.from_id``), or a
+                               CLI command (``"roboto datasets create"``).
   versions                     Print the SDK release the skill's reference
                                files were last checked against (from the
                                ``metadata`` block of SKILL.md), the latest
@@ -30,13 +35,15 @@ Subcommands:
                                CLI with versions, whether credentials are
                                present (never their values), and the path
                                the no-uv fallback environment would use.
-  restapi [<term> ...]         List REST API endpoints whose path, tag,
-                               operation ID, or summary contains every term.
-                               With --path (and optionally --method), print
-                               one endpoint's parameters, request body, and
-                               response schema. Reads the OpenAPI document
-                               embedded in https://docs.roboto.ai/restapi.html
-                               and caches it for 24 hours.
+  restapi [<term> ...]         List REST API endpoints whose method, path, tag,
+                               or summary contains every term. With --path
+                               (and optionally --method), print each matching
+                               operation's reference page: access control,
+                               parameters, request body, and responses. Reads
+                               reference/rest-api.md and caches it for 24 hours.
+
+Downloaded indexes are cached under ``$XDG_CACHE_HOME/roboto-docs`` (override
+with ROBOTO_DOCS_CACHE_DIR) for 24 hours; ``--refresh`` downloads them again.
 
 Standard library only. Runs on Python 3.9 or newer.
 """
@@ -44,7 +51,6 @@ Standard library only. Runs on Python 3.9 or newer.
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import os
 import pathlib
@@ -55,51 +61,72 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
-import zlib
-from html.parser import HTMLParser
 
-BASE_URL = "https://docs.roboto.ai/"
+BASE_URL = "https://www.roboto.ai/docs/"
+# Links inside the docs' Markdown are site-relative and start with this.
+SITE_PREFIX = "/docs/"
+# The retired Sphinx site. Its URLs now 301 to BASE_URL, and fetch still
+# accepts them so links in old notes keep working.
+LEGACY_BASE_URL = "https://docs.roboto.ai/"
+LLMS_TXT_URL = BASE_URL + "llms.txt"
+LLMS_FULL_URL = BASE_URL + "llms-full.txt"
+RESTAPI_PAGE = "reference/rest-api"
 USER_AGENT = "roboto-guide-skill (+https://github.com/roboto-ai/agent-skills)"
 INVENTORY_MAX_AGE_SECONDS = 24 * 60 * 60
 PYPI_JSON_URL = "https://pypi.org/pypi/roboto/json"
 GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/roboto-ai/roboto-python-sdk/releases/latest"
-# A Redoc page. Its OpenAPI 3.1 document is embedded as the JavaScript
-# variable ``__redoc_state``, under ``spec.data``.
-RESTAPI_URL = "https://docs.roboto.ai/restapi.html"
 # SKILL.md sits one directory above scripts/. Its frontmatter ``metadata``
 # block is the one place that records which SDK release and date the files
 # under references/ were last checked against.
 SKILL_FILE = pathlib.Path(__file__).resolve().parent.parent / "SKILL.md"
 
-# Each ``--role`` value selects a set of Sphinx ``domain:role`` strings. The
-# comment on each line says what those rows are in this site's inventory.
-ROLE_ALIASES = {
-    "doc": {"std:doc"},                                    # one row per page; title is the page title
-    "label": {"std:label"},                                # reST section targets such as topics-section on learn/concepts
-    "cli": {"std:cmdoption"},                              # one row per option or positional argument of each roboto subcommand, named roboto-<group>-<command>.<option>; no rows for subcommands themselves
-    "module": {"py:module"},                               # Python modules
-    "class": {"py:class", "py:exception"},                 # classes and exception classes
-    "function": {"py:function", "py:method", "py:property"},  # functions, methods, and properties
-    "attribute": {"py:attribute", "py:data", "py:type"},   # class attributes, module-level data, and type aliases
+SDK_SECTION = "reference/python-sdk/"
+CLI_SECTION = "reference/cli"
+REST_SECTION = "reference/rest-api"
+
+# The kinds of index row ``search --role`` can keep. Each comment says which
+# rows of the index have that kind.
+ROLES = {
+    "doc": "one row per page; name is the page path, title the page title",
+    "label": "h2 and h3 sections of guide pages, named <page>#<anchor>",
+    "cli": "each roboto command group page and each subcommand, named like 'roboto datasets create'",
+    "module": "Python SDK module pages, named by import path",
+    "class": "classes and exceptions",
+    "function": "functions, methods, classmethods, and staticmethods",
+    "attribute": "properties, class attributes, module constants, and type aliases",
 }
 
-# One objects.inv v2 line: ``{name} {domain}:{role} {priority} {uri} {dispname}``.
-# ``name`` may contain spaces (pydantic type expressions do on this site), so it
-# is matched lazily up to the first ``domain:role`` token.
-INVENTORY_LINE = re.compile(r"^(?P<name>.+?)\s+(?P<role>\S+:\S+)\s+(?P<priority>-?\d+)\s+(?P<uri>\S+)\s+(?P<dispname>.*)$")
+# SDK pages give every documented symbol a heading followed by a fenced
+# signature. The signature's first word says what the symbol is.
+SIGNATURE_KINDS = {
+    "class": "class",
+    "exception": "class",
+    "def": "function",
+    "async": "function",
+    "@classmethod": "function",
+    "@staticmethod": "function",
+    "@abstractmethod": "function",
+    "@property": "attribute",
+    "type": "attribute",
+}
+# SDK headings that group symbols rather than name one.
+SDK_GROUP_HEADINGS = {"Module Contents", "Package Contents", "Submodules"}
 
-# In the PyData Sphinx Theme, ``<main>`` holds the article and also the primary
-# sidebar (class ``bd-sidebar-primary bd-sidebar``) and the secondary sidebar
-# (class ``bd-sidebar-secondary bd-toc``) whose "On this page" heading is not
-# article text. ``headerlink`` is the ``<a>`` Sphinx appends to every heading
-# and signature, whose text is a lone ``#``. Elements whose class contains any
-# of these are skipped.
-SKIP_CLASS_FRAGMENTS = ("bd-sidebar", "bd-toc", "headerlink")
-
-# HTML void elements never get an end tag, so they must not change the nesting
-# depth the parser tracks.
-VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+FENCE = re.compile(r"^\s*(```|~~~)")
+# A package page's list of what it exports, each linked to the defining page:
+# ``- [Dataset](/docs/reference/python-sdk/...#roboto.domain.datasets.dataset.Dataset) (class): ...``.
+EXPORT_BULLET = re.compile(r"^- \[`?(?P<name>\w+)`?\]\((?P<link>/docs/[^)#\s]+)#(?P<anchor>[\w.]+)\)\s+\((?P<kind>[a-z ]+)\)")
+EXPORT_KINDS = {"class": "class", "exception": "class", "function": "function", "data": "attribute", "type alias": "attribute"}
+# A property or attribute in an SDK page: ``- **Dataset.created** (`type`): ...``.
+ATTRIBUTE_BULLET = re.compile(r"^- \*\*([A-Za-z_][\w.]*)\*\*")
+# An ``llms.txt`` entry: ``- [title](url)`` with an optional ``: summary``.
+LLMS_LINE = re.compile(r"^- \[(?P<title>[^\]]+)\]\((?P<url>[^)\s]+)\)(?::\s*(?P<summary>.*))?$")
+# A REST operation in reference/rest-api.md:
+# ``- [`POST /v1/actions`](/docs/reference/rest-api/actions/create-action) — Create action.``
+REST_LINE = re.compile(r"^- \[`(?P<method>[A-Z]+) (?P<path>[^`]+)`\]\((?P<link>[^)]+)\)\s*(?:—\s*(?P<summary>.*?))?\.?\s*$")
 
 
 def cache_dir() -> pathlib.Path:
@@ -123,345 +150,388 @@ def http_get(url: str, timeout: float = 30.0) -> bytes:
         return response.read()
 
 
-def load_inventory(refresh: bool = False) -> list[tuple[str, str, str, str]]:
-    """Return (name, role, uri, dispname) rows from objects.inv.
+def cached_text(filename: str, url: str, refresh: bool = False, timeout: float = 60.0) -> str:
+    """Return ``url``'s body, kept at ``cache_dir()/filename`` for 24 hours.
 
-    ``dispname`` is Sphinx's display name for the entry. Sphinx writes ``-``
-    when it equals ``name``, and this function reads ``-`` back as ``name``.
-    On this site it differs from ``name`` only for ``std:doc`` rows (the page
-    title) and ``std:label`` rows (the section title, or ``-`` for a label
-    with no title).
-
-    The downloaded file is kept at ``cache_dir()/objects.inv`` and downloaded
-    again only when it is absent, older than INVENTORY_MAX_AGE_SECONDS, or
-    ``refresh`` is true.
+    The file is downloaded again when it is absent, older than
+    INVENTORY_MAX_AGE_SECONDS, or ``refresh`` is true. When a download fails
+    and a cached copy exists, the copy is used with a warning.
     """
-    path = cache_dir() / "objects.inv"
-    needs_download = True
-    if path.is_file() and not refresh:
-        needs_download = (time.time() - path.stat().st_mtime) > INVENTORY_MAX_AGE_SECONDS
-    if needs_download:
-        try:
-            raw = http_get(BASE_URL + "objects.inv")
-        except (urllib.error.URLError, OSError) as exc:
-            if path.is_file():
-                print(f"warning: could not download objects.inv ({exc}); using the copy at {path}", file=sys.stderr)
-                raw = path.read_bytes()
-            else:
-                raise SystemExit(f"error: could not download {BASE_URL}objects.inv: {exc}")
-        else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(raw)
-    else:
-        raw = path.read_bytes()
+    path = cache_dir() / filename
+    if path.is_file() and not refresh and (time.time() - path.stat().st_mtime) <= INVENTORY_MAX_AGE_SECONDS:
+        return path.read_text(encoding="utf-8")
+    try:
+        raw = http_get(url, timeout=timeout)
+    except (urllib.error.URLError, OSError) as exc:
+        if path.is_file():
+            print(f"warning: could not download {url} ({exc}); using the copy at {path}", file=sys.stderr)
+            return path.read_text(encoding="utf-8")
+        raise SystemExit(f"error: could not download {url}: {exc}")
+    text = raw.decode("utf-8", errors="replace")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return text
 
-    # The v2 header is four ``#`` lines; the last one names zlib, and the
-    # compressed body starts on the line after it.
-    header_end = raw.index(b"\n", raw.index(b"zlib")) + 1
-    body = zlib.decompress(raw[header_end:]).decode("utf-8", errors="replace")
-    rows = []
-    for line in body.splitlines():
-        match = INVENTORY_LINE.match(line)
-        if not match:
+
+def page_path(url: str) -> str:
+    """The page path of a docs URL or site-relative link: ``learn/sdk``, ``index`` for the root."""
+    for prefix in (BASE_URL, BASE_URL.rstrip("/"), SITE_PREFIX, SITE_PREFIX.rstrip("/"), LEGACY_BASE_URL):
+        if url.startswith(prefix):
+            url = url[len(prefix):]
+            break
+    url = url.split("#", 1)[0].split("?", 1)[0].strip("/")
+    for suffix in (".html", ".md", ".rst.txt"):
+        if url.endswith(suffix):
+            url = url[: -len(suffix)]
+    if url.startswith("_sources/"):
+        url = url[len("_sources/"):]
+    return url or "index"
+
+
+def page_url(path: str) -> str:
+    return BASE_URL.rstrip("/") if path == "index" else BASE_URL + path
+
+
+def slugify(text: str) -> str:
+    """The id Blume gives a heading: lowercase, punctuation dropped, spaces to ``-``."""
+    text = re.sub(r"[`*_\[\]()]", "", text).strip().lower()
+    text = re.sub(r"[^\w\s-]", "", text)
+    return re.sub(r"\s", "-", text)
+
+
+def strip_frontmatter(markdown: str) -> tuple[str, str]:
+    """Split a page's ``.md`` into (title from its frontmatter, body)."""
+    title = ""
+    match = re.match(r"---\n(.*?)\n---\n?", markdown, re.S)
+    if match:
+        found = re.search(r"^title:\s*(.+?)\s*$", match.group(1), re.M)
+        if found:
+            title = found.group(1).strip("'\"")
+        markdown = markdown[match.end():]
+    return title, markdown
+
+
+def headings(lines: list[str]) -> list[tuple[int, int, str]]:
+    """(line index, level, text) of every Markdown heading outside fenced code."""
+    found = []
+    in_fence = False
+    for index, line in enumerate(lines):
+        if FENCE.match(line):
+            in_fence = not in_fence
             continue
-        name, role, uri, dispname = match["name"], match["role"], match["uri"], match["dispname"]
-        if dispname == "-":
-            dispname = name
-        # When the anchor ends with the entry name, the v2 format replaces that
-        # suffix with ``$``: ``#$`` for most symbols, ``#module-$`` for
-        # ``py:module`` rows. Sphinx's reader restores the name after any
-        # trailing ``$``.
-        if uri.endswith("$"):
-            uri = uri[:-1] + name
-        rows.append((name, role, uri, dispname))
+        if in_fence:
+            continue
+        match = HEADING.match(line)
+        if match:
+            found.append((index, len(match.group(1)), match.group(2)))
+    return found
+
+
+def symbol_kind(lines: list[str], heading_index: int) -> str:
+    """Classify an SDK heading by the first word of the signature under it."""
+    for line in lines[heading_index + 1: heading_index + 8]:
+        stripped = line.strip()
+        if not stripped or FENCE.match(stripped):
+            continue
+        return SIGNATURE_KINDS.get(stripped.split()[0], "attribute")
+    return "attribute"
+
+
+def sdk_symbol_name(module: str, heading_text: str) -> str:
+    """``roboto.domain.datasets.dataset`` + ``Dataset.from_id()`` -> the symbol's full name."""
+    return f"{module}.{heading_text.strip('`').removesuffix('()')}"
+
+
+def load_llms_pages(refresh: bool = False) -> list[tuple[str, str, str]]:
+    """Return (title, page path, summary) for every ``llms.txt`` entry."""
+    rows = []
+    for line in cached_text("llms.txt", LLMS_TXT_URL, refresh=refresh).splitlines():
+        match = LLMS_LINE.match(line.strip())
+        if match and match["url"].startswith(BASE_URL.rstrip("/")):
+            rows.append((match["title"], page_path(match["url"]), match["summary"] or ""))
     return rows
 
 
-def resolve_roles(requested: list[str] | None) -> set[str] | None:
-    if not requested:
-        return None
-    roles: set[str] = set()
-    for item in requested:
-        roles |= ROLE_ALIASES[item]
-    return roles
+def sdk_modules(refresh: bool = False) -> dict[str, str]:
+    """Map each SDK module's import path to its page path."""
+    return {
+        title: path
+        for title, path, _ in load_llms_pages(refresh=refresh)
+        if path.startswith(SDK_SECTION) and re.fullmatch(r"roboto(\.\w+)*", title)
+    }
+
+
+def split_full_pages(full: str) -> list[tuple[str, str, list[str]]]:
+    """Split ``llms-full.txt`` into (title, page path, body lines) per page.
+
+    A page starts at a ``# <title>`` line directly followed by
+    ``Source: <url under BASE_URL>``. The ``---`` separating it from the next
+    page is dropped from the body.
+    """
+    lines = full.splitlines()
+    starts = [
+        i for i in range(1, len(lines))
+        if lines[i].startswith("Source: " + BASE_URL.rstrip("/")) and lines[i - 1].startswith("# ")
+    ]
+    pages = []
+    for n, start in enumerate(starts):
+        end = starts[n + 1] - 1 if n + 1 < len(starts) else len(lines)
+        body = lines[start + 1: end]
+        while body and body[-1].strip() in ("", "---"):
+            body.pop()
+        pages.append((lines[start - 1][2:].strip(), page_path(lines[start][len("Source: "):].strip()), body))
+    return pages
+
+
+def load_index(refresh: bool = False) -> list[tuple[str, str, str, str]]:
+    """Return (name, role, url, title) rows built from ``llms-full.txt``.
+
+    Roles are the keys of ROLES. Guide pages give a ``doc`` row and a ``label``
+    row per h2/h3 section. SDK module pages give a ``module`` row and one row
+    per documented symbol (headings and ``- **Name.attr**`` property bullets).
+    CLI pages give ``cli`` rows for the command group and each ``## roboto ...``
+    subcommand. REST API operation pages give ``doc`` rows only; the
+    ``restapi`` subcommand covers them in detail.
+    """
+    full = cached_text("llms-full.txt", LLMS_FULL_URL, refresh=refresh, timeout=120.0)
+    rows: list[tuple[str, str, str, str]] = []
+    for title, path, body in split_full_pages(full):
+        url = page_url(path)
+        if path.startswith(SDK_SECTION):
+            module = title
+            rows.append((module, "module", url, module))
+            for index, level, text in headings(body):
+                if level < 3 or text in SDK_GROUP_HEADINGS:
+                    continue
+                name = sdk_symbol_name(module, text)
+                rows.append((name, symbol_kind(body, index), f"{url}#{name}", name))
+            in_fence = False
+            for line in body:
+                if FENCE.match(line):
+                    in_fence = not in_fence
+                export = None if in_fence else EXPORT_BULLET.match(line)
+                if export and export["anchor"] != f"{module}.{export['name']}":
+                    # A re-export, such as roboto.Dataset: listed under the name
+                    # users import, linked to the page that defines it.
+                    target = page_url(page_path(export["link"])) + "#" + export["anchor"]
+                    kind = EXPORT_KINDS.get(export["kind"], "attribute")
+                    rows.append((f"{module}.{export['name']}", kind, target, export["anchor"]))
+                match = None if in_fence else ATTRIBUTE_BULLET.match(line)
+                if match and "." in match.group(1):
+                    name = f"{module}.{match.group(1)}"
+                    # Bullets have no anchor of their own; link the owning class.
+                    owner = name.rsplit(".", 1)[0]
+                    rows.append((name, "attribute", f"{url}#{owner}", name))
+        elif path == CLI_SECTION or path.startswith(CLI_SECTION + "/"):
+            rows.append((title, "cli", url, title))
+            for _, level, text in headings(body):
+                if level == 2 and text.startswith("roboto "):
+                    rows.append((text, "cli", f"{url}#{slugify(text)}", text))
+        else:
+            rows.append((path, "doc", url, title))
+            if not path.startswith(REST_SECTION):
+                for _, level, text in headings(body):
+                    if level in (2, 3):
+                        anchor = slugify(text)
+                        rows.append((f"{path}#{anchor}", "label", f"{url}#{anchor}", text))
+    return rows
 
 
 def cmd_search(args: argparse.Namespace) -> int:
-    rows = load_inventory(refresh=args.refresh)
+    rows = load_index(refresh=args.refresh)
     terms = [t.lower() for t in args.terms]
-    roles = resolve_roles(args.role)
+    roles = set(args.role) if args.role else None
 
     scored = []
-    for name, role, uri, dispname in rows:
+    seen = set()
+    for name, role, url, title in rows:
         if roles and role not in roles:
             continue
-        haystack = f"{name} {dispname}".lower()
+        if (name, role) in seen:
+            continue
+        haystack = f"{name} {title}".lower()
         if not all(t in haystack for t in terms):
             continue
+        seen.add((name, role))
         # Every term filters; only the first term ranks. Rank 0: the whole name
-        # or its last dotted segment equals the first term. Rank 1: the name ends
-        # with the first term. Rank 2: any other substring match. Ties sort by
-        # name length, then role, then name.
+        # or its last dotted or spaced segment equals the first term. Rank 1:
+        # the name ends with the first term. Rank 2: any other substring match.
+        # Ties sort by name length, then role, then name.
         lowered = name.lower()
-        if lowered == terms[0] or lowered.rsplit(".", 1)[-1] == terms[0]:
+        last = re.split(r"[.\s#/]", lowered)[-1]
+        if lowered == terms[0] or last == terms[0] or title.lower() == terms[0]:
             rank = 0
         elif lowered.endswith(terms[0]):
             rank = 1
         else:
             rank = 2
-        scored.append((rank, len(name), role, name, uri, dispname))
+        scored.append((rank, len(name), role, name, url, title))
 
     scored.sort()
     if not scored:
         print("no matches")
         return 1
     shown = scored[: args.limit]
-    for _, _, role, name, uri, dispname in shown:
-        title = f"  ({dispname})" if dispname != name else ""
-        print(f"{role:14} {name}{title}\n{'':14} {BASE_URL}{uri}")
+    for _, _, role, name, url, title in shown:
+        label = f"  ({title})" if title != name else ""
+        print(f"{role:10} {name}{label}\n{'':10} {url}")
     if len(scored) > len(shown):
         print(f"... {len(scored) - len(shown)} more; narrow the terms or raise --limit")
     return 0
 
 
-class _ArticleText(HTMLParser):
-    """Collect the text of a docs.roboto.ai page with light Markdown markup.
+def moved_page(path: str) -> str | None:
+    """The live path of a page the Sphinx site had at ``path``, or None.
 
-    Extraction starts at the first ``<main>``, ``<article>``, or element with
-    class ``bd-article`` (the PyData Sphinx Theme's article container) and
-    stops when that element closes. Inside it, ``script``, ``style``, ``nav``,
-    ``header``, ``footer``, ``aside``, and any element whose class contains a
-    SKIP_CLASS_FRAGMENTS entry are dropped. Headings become ``#`` lines,
-    ``<pre>`` blocks become fenced code, table cells are separated by `` | ``,
-    and other block elements start a new line. Runs of whitespace outside
-    ``<pre>`` collapse to one space.
-
-    ``anchors`` records, for every element with an ``id``, the index into
-    ``parts`` where its text begins and the element's nesting depth, so a caller
-    can cut out one section. Sphinx gives a section two ids when it has both a
-    title and an explicit label (``.. _topics-section:``) or a ``py:module``
-    target: one on the ``<section>`` and one on an empty ``<span>`` that opens
-    inside it before any text. Such a span is recorded as an alias of the
-    section (same start and depth) so that a cut at either id covers the whole
-    section, nested subsections included.
+    Sphinx section pages ended in ``/index`` and Blume's do not, and some
+    user guides moved into a subfolder (``user-guides/get-started-ros`` is now
+    ``user-guides/working-with-ros-logs/get-started-ros``). A unique
+    ``llms.txt`` page with the same last segment is taken as the new home.
     """
-
-    SKIP_TAGS = {"script", "style", "nav", "header", "footer", "aside"}
-    BLOCK_TAGS = {"p", "div", "li", "dt", "dd", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "section", "table"}
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
-        self._skip_stack: list[int] = []  # depths at which a skipped element was opened
-        self._open_tags: list[str] = []  # names of the open non-void elements, outermost first
-        self._in_pre = False
-        self._in_article = False
-        self._article_depth = 0
-        self._depth = 0
-        self._section_start: tuple[int, int] | None = None  # (parts index, depth) of the innermost open section
-        self.anchors: dict[str, tuple[int, int]] = {}
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in VOID_TAGS:
-            if tag in ("br", "hr") and self._in_article and not self._skip_stack:
-                self.parts.append("\n")
-            return
-        parent = self._open_tags[-1] if self._open_tags else ""
-        self._open_tags.append(tag)
-        self._depth += 1
-        attr = dict(attrs)
-        classes = attr.get("class") or ""
-        if tag in self.SKIP_TAGS or any(fragment in classes for fragment in SKIP_CLASS_FRAGMENTS):
-            self._skip_stack.append(self._depth)
-            return
-        if not self._in_article and (tag == "main" or tag == "article" or "bd-article" in classes):
-            self._in_article = True
-            self._article_depth = self._depth
-        if self._skip_stack or not self._in_article:
-            return
-        position = (len(self.parts), self._depth)
-        if (
-            tag == "span"
-            and parent == "section"
-            and self._section_start is not None
-            and all(not part.strip() for part in self.parts[self._section_start[0]:])
-        ):
-            position = self._section_start
-        element_id = attr.get("id")
-        if element_id:
-            self.anchors[element_id] = position
-        if tag == "section":
-            self._section_start = (len(self.parts), self._depth)
-        if tag == "pre":
-            self._in_pre = True
-            self.parts.append("\n```\n")
-        elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            self.parts.append("\n" + "#" * int(tag[1]) + " ")
-        elif tag in ("td", "th"):
-            self.parts.append(" | ")
-        elif tag in self.BLOCK_TAGS:
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in VOID_TAGS:
-            return
-        if self._open_tags:
-            self._open_tags.pop()
-        if self._skip_stack and self._skip_stack[-1] == self._depth:
-            self._skip_stack.pop()
-        elif self._in_article and not self._skip_stack:
-            if tag == "pre":
-                self._in_pre = False
-                self.parts.append("\n```\n")
-            elif tag in self.BLOCK_TAGS:
-                self.parts.append("\n")
-            if self._depth == self._article_depth:
-                self._in_article = False
-        self._depth -= 1
-
-    def handle_data(self, data: str) -> None:
-        if self._skip_stack or not self._in_article:
-            return
-        if self._in_pre:
-            self.parts.append(data)
-        else:
-            self.parts.append(re.sub(r"\s+", " ", data))
-
-    def text(self, start: int = 0, end: int | None = None) -> str:
-        joined = "".join(self.parts[start:end])
-        joined = re.sub(r"[ \t]+\n", "\n", joined)
-        joined = re.sub(r"\n{3,}", "\n\n", joined)
-        return joined.strip()
-
-    def section(self, anchor: str) -> str | None:
-        """Text from the element with id ``anchor`` up to the next element with
-        an id at the same or a shallower depth. For a symbol that is the next
-        ``<dt id>`` signature; for a section it is the next sibling section.
-        None when the id is not on the page."""
-        if anchor not in self.anchors:
-            return None
-        start, depth = self.anchors[anchor]
-        end = None
-        for other_start, other_depth in self.anchors.values():
-            if other_start > start and other_depth <= depth and (end is None or other_start < end):
-                end = other_start
-        return self.text(start, end)
+    live = {page for _, page, _ in load_llms_pages()}
+    if path.endswith("/index") and path[: -len("/index")] in live:
+        return path[: -len("/index")]
+    leaf = path.rsplit("/", 1)[-1]
+    candidates = [page for page in live if page.rsplit("/", 1)[-1] == leaf and page.split("/", 1)[0] == path.split("/", 1)[0]]
+    return candidates[0] if len(candidates) == 1 else None
 
 
-def html_to_text(page: bytes, anchor: str | None) -> str:
-    parser = _ArticleText()
-    parser.feed(page.decode("utf-8", errors="replace"))
-    if not parser.parts:
-        # No <main>, <article>, or bd-article element was found, so this is not
-        # a page in the site's theme. Drop script and style bodies, strip every
-        # other tag, and return the remaining text nodes.
-        stripped = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", page.decode("utf-8", errors="replace"))
-        stripped = re.sub(r"<[^>]+>", " ", stripped)
-        return re.sub(r"\s+", " ", html.unescape(stripped)).strip()
-    if anchor:
-        section = parser.section(anchor)
-        if section is None:
-            return f"(no element with id '{anchor}' on this page; printing the whole page)\n\n" + parser.text()
-        return section
-    return parser.text()
+def fetch_markdown(path: str, follow_moves: bool = True) -> tuple[str, str, str]:
+    """Return (``.md`` URL, title, body) of one page. Exits on a missing page."""
+    url = page_url(path) + ".md" if path != "index" else BASE_URL + "index.md"
+    try:
+        raw = http_get(url).decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            moved = moved_page(path) if follow_moves else None
+            if moved:
+                print(f"note: {path} is now {moved}; using that page", file=sys.stderr)
+                return fetch_markdown(moved, follow_moves=False)
+            raise SystemExit(f"error: no page at {url}; try `search` to find the page path")
+        raise SystemExit(f"error: {url} returned HTTP {exc.code}")
+    except (urllib.error.URLError, OSError) as exc:
+        raise SystemExit(f"error: could not fetch {url}: {exc}")
+    if raw.lstrip().startswith("<"):
+        raise SystemExit(f"error: {url} returned HTML, not Markdown")
+    title, body = strip_frontmatter(raw)
+    return url, title, body
 
 
-def resolve_target(target: str, refresh: bool) -> tuple[str, str | None]:
-    """Map a fetch target to (page path without extension, anchor or None)."""
-    anchor = None
+def heading_ids(path: str, title: str, text: str) -> set[str]:
+    """Every anchor a heading answers to: its slug, and on SDK pages the symbol's full name."""
+    ids = {slugify(text), text}
+    if path.startswith(SDK_SECTION) and text not in SDK_GROUP_HEADINGS:
+        ids.add(sdk_symbol_name(title, text))
+    return ids
+
+
+def cut_section(path: str, title: str, body: str, anchor: str) -> str | None:
+    """The part of ``body`` the anchor names, or None when nothing matches.
+
+    A heading's section runs to the next heading of the same or a higher
+    level, so a class includes its methods. An SDK property bullet
+    (``- **Dataset.created**``) runs to the next unindented line.
+    """
+    lines = body.splitlines()
+    found = headings(lines)
+    for n, (index, level, text) in enumerate(found):
+        if anchor in heading_ids(path, title, text):
+            end = next((i for i, lvl, _ in found[n + 1:] if lvl <= level), len(lines))
+            return "\n".join(lines[index:end]).strip()
+    if path.startswith(SDK_SECTION):
+        for index, line in enumerate(lines):
+            match = ATTRIBUTE_BULLET.match(line)
+            if match and anchor in (match.group(1), f"{title}.{match.group(1)}"):
+                # Properties have no anchor of their own on the rendered page.
+                end = next(
+                    (i for i in range(index + 1, len(lines)) if lines[i].strip() and not lines[i].startswith(" ")),
+                    len(lines),
+                )
+                return "\n".join(lines[index:end]).strip()
+    return None
+
+
+def resolve_python_name(name: str, refresh: bool, hops: int = 0) -> tuple[str, str]:
+    """Map a dotted Python name to (page path, anchor), anchor "" for a whole module.
+
+    The longest module prefix with a page in ``llms.txt`` gives the page. When
+    the rest of the name is not documented there, the page's own link to it
+    (package pages list re-exports, e.g. ``roboto`` links ``Dataset`` to
+    ``roboto.domain.datasets.dataset``) is followed, at most three times.
+    """
+    modules = sdk_modules(refresh=refresh)
+    if name in modules:
+        return modules[name], ""
+    prefixes = [m for m in modules if name.startswith(m + ".")]
+    if not prefixes:
+        raise SystemExit(f"error: no SDK module page for '{name}'; try `search {name.rsplit('.', 1)[-1]}`")
+    module = max(prefixes, key=len)
+    path = modules[module]
+    _, title, body = fetch_markdown(path)
+    if cut_section(path, title or module, body, name) is not None:
+        return path, name
+    rest = name[len(module) + 1:]
+    first = rest.split(".", 1)[0]
+    exported = next(
+        (m["anchor"] for m in map(EXPORT_BULLET.match, body.splitlines()) if m and m["name"] == first),
+        None,
+    )
+    if exported and hops < 3 and exported != f"{module}.{first}":
+        return resolve_python_name(exported + rest[len(first):], refresh, hops + 1)
+    raise SystemExit(f"error: '{name}' is not documented on {page_url(path)}; try `search {rest.rsplit('.', 1)[-1]}`")
+
+
+def resolve_target(target: str, refresh: bool) -> tuple[str, str]:
+    """Map a fetch target to (page path, anchor or "")."""
+    target = target.strip()
     if target.startswith("http://") or target.startswith("https://"):
-        if not target.startswith(BASE_URL):
+        if not (target.startswith(BASE_URL.rstrip("/")) or target.startswith(LEGACY_BASE_URL)):
             raise SystemExit(f"error: only URLs under {BASE_URL} are supported")
-        target = target[len(BASE_URL):]
-    if "#" in target:
-        target, anchor = target.split("#", 1)
-    target = target.strip("/")
-    if target.endswith(".html"):
-        target = target[: -len(".html")]
-    if target.endswith(".md"):
-        target = target[: -len(".md")]
-    if target == "":
-        target = "index"
-
-    # A dotted name with no slash is read as a Python symbol or CLI option name
-    # from the inventory rather than as a page path.
-    if "." in target and "/" not in target:
-        rows = load_inventory(refresh=refresh)
-        exact = [r for r in rows if r[0] == target and r[1] != "std:doc"]
-        if not exact:
-            raise SystemExit(f"error: no inventory entry named '{target}'; try `search {target}`")
-        uri = exact[0][2]
-        page, _, symbol_anchor = uri.partition("#")
-        return page[: -len(".html")] if page.endswith(".html") else page, symbol_anchor or anchor
-    return target, anchor
+        anchor = urllib.parse.unquote(target.split("#", 1)[1]) if "#" in target else ""
+        path = page_path(target)
+        # Sphinx anchored SDK symbols by full name; Blume does too, but on the
+        # defining module's page, which may differ from the old page.
+        if re.fullmatch(r"roboto(\.\w+)+", anchor):
+            return resolve_python_name(anchor, refresh)
+        return path, anchor
+    if target == "roboto" or target.startswith("roboto "):
+        words = target.split()
+        if len(words) == 1:
+            return CLI_SECTION, ""
+        group = f"{CLI_SECTION}/{words[1]}"
+        return group, slugify(target) if len(words) > 2 else ""
+    page, _, anchor = target.partition("#")
+    # A dotted name with no slash is a Python name, not a page path.
+    if "." in page and "/" not in page and not page.endswith((".md", ".html")):
+        path, symbol = resolve_python_name(page, refresh)
+        return path, symbol or anchor
+    return page_path(page), anchor
 
 
-def rst_source_has_content(text: str) -> bool:
-    """True when the page's reST source carries prose or directive bodies.
-
-    The test is whether at least 200 characters remain after dropping directive
-    lines (``.. x::``), directive options and field lines (``:x:``), and blank
-    lines. Pages that fail it are fetched as HTML instead. Measured on
-    2026-09-09 over the site's 313 pages, 22 failed: the CLI reference, whose source is a title
-    and one ``.. autoprogram::`` directive so its content exists only in the
-    rendered HTML; the four table-of-contents pages (``index``,
-    ``learn/index``, ``reference/index``, ``roboql/index``); ``reference/
-    rest-api``, which is one link to ``/restapi.html``; and 16 small SDK
-    module pages whose docstrings total under 200 characters. The other 241
-    autoapi-generated SDK pages carry their signatures and docstrings in the
-    source and pass.
-    """
-    kept = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith(".. ") or stripped.startswith(":"):
-            continue
-        kept.append(stripped)
-    return len(" ".join(kept)) >= 200
+def emit(text: str, max_chars: int) -> None:
+    if max_chars and len(text) > max_chars:
+        print(text[:max_chars])
+        print(f"\n... truncated at {max_chars} characters; raise --max-chars to see more")
+    else:
+        print(text)
 
 
 def cmd_fetch(args: argparse.Namespace) -> int:
-    page, anchor = resolve_target(args.target, refresh=args.refresh)
-    attempts: list[tuple[str, str]] = []
-    if not anchor:
-        # ``<page>.md``: a Markdown copy of the page, used whenever the site
-        # publishes one. The attempt costs one request per whole-page fetch.
-        # docs.roboto.ai answered 403 for every such path on 2026-09-09.
-        attempts.append(("markdown", f"{BASE_URL}{page}.md"))
-        attempts.append(("rst", f"{BASE_URL}_sources/{page}.rst.txt"))
-    attempts.append(("html", f"{BASE_URL}{page}.html"))
-
-    for kind, url in attempts:
-        try:
-            body = http_get(url)
-        except urllib.error.HTTPError as exc:
-            if exc.code in (403, 404):
-                continue
-            raise SystemExit(f"error: {url} returned HTTP {exc.code}")
-        except (urllib.error.URLError, OSError) as exc:
-            raise SystemExit(f"error: could not fetch {url}: {exc}")
-
-        if kind == "rst":
-            text = body.decode("utf-8", errors="replace")
-            if not rst_source_has_content(text):
-                continue
-        elif kind == "markdown":
-            text = body.decode("utf-8", errors="replace")
-            if text.lstrip().startswith("<"):
-                continue  # The body is HTML or XML, not Markdown.
+    path, anchor = resolve_target(args.target, refresh=args.refresh)
+    url, title, body = fetch_markdown(path)
+    text = body.strip()
+    if anchor:
+        section = cut_section(path, title, body, anchor)
+        if section is None:
+            text = f"(no heading or symbol '{anchor}' on this page; printing the whole page)\n\n" + text
         else:
-            text = html_to_text(body, anchor)
-
-        print(f"# source: {url}\n")
-        if args.max_chars and len(text) > args.max_chars:
-            print(text[: args.max_chars])
-            print(f"\n... truncated at {args.max_chars} characters; raise --max-chars to see more")
-        else:
-            print(text)
-        return 0
-
-    tried = ", ".join(url for _, url in attempts)
-    raise SystemExit(f"error: every candidate URL returned 403 or 404, or had no page content: {tried}")
+            text = section
+    elif title and not text.startswith("# "):
+        text = f"# {title}\n\n{text}"
+    print(f"# source: {url}")
+    print(f"# section: {page_url(path)}#{anchor}\n" if anchor else "")
+    emit(text, args.max_chars)
+    return 0
 
 
 def verified_stamp() -> dict[str, str]:
@@ -624,159 +694,70 @@ def cmd_versions(args: argparse.Namespace) -> int:
     return 0
 
 
-def load_openapi(refresh: bool = False) -> dict:
-    """Return the OpenAPI document embedded in the REST API reference page.
 
-    The page is about 9 MB, so the extracted document (about 2 MB) is cached
-    under ``cache_dir()`` for the same 24 hours as the inventory.
+def load_rest_operations(refresh: bool = False) -> list[tuple[str, str, str, str, str]]:
+    """Return (tag, method, path, page path, summary) for every REST API operation.
+
+    Read from the REST API overview page, which lists each operation under a
+    ``## <tag>`` heading as ``- [`METHOD /path`](link) — Summary.``.
     """
-    cached = cache_dir() / "openapi.json"
-    if not refresh and cached.exists() and time.time() - cached.stat().st_mtime < INVENTORY_MAX_AGE_SECONDS:
-        return json.loads(cached.read_text(encoding="utf-8"))
-    try:
-        page = http_get(RESTAPI_URL, timeout=120.0).decode("utf-8", errors="replace")
-    except (urllib.error.URLError, OSError) as exc:
-        if cached.exists():
-            return json.loads(cached.read_text(encoding="utf-8"))
-        raise SystemExit(f"error: could not fetch {RESTAPI_URL}: {exc}")
-    marker = page.find("__redoc_state")
-    start = page.find("{", marker)
-    if marker < 0 or start < 0:
-        raise SystemExit(f"error: {RESTAPI_URL} no longer embeds __redoc_state; open it in a browser instead")
-    state, _ = json.JSONDecoder().raw_decode(page[start:])
-    spec = state.get("spec", {})
-    document = spec.get("data") if isinstance(spec.get("data"), dict) else spec
-    if not isinstance(document, dict) or "paths" not in document:
-        raise SystemExit(f"error: could not find an OpenAPI document in {RESTAPI_URL}")
-    cache_dir().mkdir(parents=True, exist_ok=True)
-    cached.write_text(json.dumps(document), encoding="utf-8")
-    return document
-
-
-HTTP_METHODS = ("get", "post", "put", "patch", "delete")
-
-
-def schema_summary(schema: object, components: dict, depth: int = 0) -> str:
-    """Render a JSON Schema fragment as one indented block of ``name: type`` lines.
-
-    ``$ref`` entries are followed into ``components/schemas``, at most three
-    levels deep, so a request body prints its fields without a second lookup.
-    """
-    pad = "  " * depth
-    if not isinstance(schema, dict):
-        return f"{pad}{schema!r}"
-    if "$ref" in schema:
-        name = schema["$ref"].rsplit("/", 1)[-1]
-        target = components.get(name)
-        if depth >= 3 or target is None:
-            return f"{pad}{name}"
-        return f"{pad}{name}:\n" + schema_summary(target, components, depth + 1)
-    for key in ("anyOf", "oneOf", "allOf"):
-        if key in schema:
-            parts = [schema_summary(s, components, depth) for s in schema[key]]
-            return f"\n{pad}| ".join(p.lstrip() if i else p for i, p in enumerate(parts))
-    kind = schema.get("type", "")
-    if "enum" in schema:
-        return f"{pad}one of {schema['enum']}"
-    if kind == "array":
-        return f"{pad}array of:\n" + schema_summary(schema.get("items", {}), components, depth + 1)
-    if kind == "object" or "properties" in schema:
-        required = set(schema.get("required", []))
-        lines = []
-        title = schema.get("title")
-        if title and depth == 0:
-            lines.append(f"{pad}{title}")
-        for name, prop in schema.get("properties", {}).items():
-            flag = " (required)" if name in required else ""
-            desc = prop.get("description", "") if isinstance(prop, dict) else ""
-            desc = " ".join(desc.split())
-            desc = f"  # {desc[:140]}" if desc else ""
-            rendered = schema_summary(prop, components, depth + 1).strip()
-            if "\n" in rendered:
-                lines.append(f"{pad}  {name}{flag}:{desc}\n" + schema_summary(prop, components, depth + 2))
-            else:
-                lines.append(f"{pad}  {name}{flag}: {rendered}{desc}")
-        if not lines:
-            lines.append(f"{pad}object" + (" (any keys)" if schema.get("additionalProperties") else ""))
-        return "\n".join(lines)
-    text = kind or "any"
-    if "format" in schema:
-        text += f" ({schema['format']})"
-    if "default" in schema:
-        text += f" = {schema['default']!r}"
-    return f"{pad}{text}"
+    markdown = cached_text("rest-api.md", page_url(RESTAPI_PAGE) + ".md", refresh=refresh)
+    _, body = strip_frontmatter(markdown)
+    operations = []
+    tag = ""
+    for line in body.splitlines():
+        heading = HEADING.match(line)
+        if heading and len(heading.group(1)) == 2:
+            tag = heading.group(2)
+            continue
+        match = REST_LINE.match(line.strip())
+        if match:
+            operations.append((tag, match["method"], match["path"], page_path(match["link"]), match["summary"] or ""))
+    if not operations:
+        raise SystemExit(f"error: found no operations in {page_url(RESTAPI_PAGE)}.md; open it in a browser instead")
+    return operations
 
 
 def cmd_restapi(args: argparse.Namespace) -> int:
-    document = load_openapi(refresh=args.refresh)
-    paths = document["paths"]
-    components = document.get("components", {}).get("schemas", {})
+    operations = load_rest_operations(refresh=args.refresh)
+    source = page_url(RESTAPI_PAGE)
 
     if args.path:
-        entry = paths.get(args.path)
-        if entry is None:
+        matching = [op for op in operations if op[2] == args.path]
+        if not matching:
             raise SystemExit(f"error: no endpoint at {args.path}; run `restapi <term>` to list paths")
-        methods = [m for m in HTTP_METHODS if m in entry]
         if args.method:
-            wanted = args.method.lower()
-            if wanted not in entry:
-                raise SystemExit(f"error: {args.path} has no {wanted.upper()}; it has {', '.join(m.upper() for m in methods)}")
-            methods = [wanted]
-        out: list[str] = [f"# source: {RESTAPI_URL}"]
-        for method in methods:
-            op = entry[method]
-            out.append(f"\n## {method.upper()} {args.path}")
-            if op.get("operationId"):
-                out.append(f"operationId: {op['operationId']}    tags: {', '.join(op.get('tags', []))}")
-            if op.get("summary"):
-                out.append(op["summary"])
-            if op.get("description"):
-                out.append(op["description"].strip())
-            params = op.get("parameters", [])
-            if params:
-                out.append("\nParameters:")
-                for prm in params:
-                    flag = " (required)" if prm.get("required") else ""
-                    rendered = schema_summary(prm.get("schema", {}), components).strip()
-                    desc = " ".join(prm.get("description", "").split())
-                    out.append(f"  {prm['name']} in {prm.get('in')}{flag}: {rendered}" + (f"  # {desc[:140]}" if desc else ""))
-            body = op.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema")
-            if body is not None:
-                out.append("\nRequest body (application/json):")
-                out.append(schema_summary(body, components, 1))
-            ok = op.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema")
-            if ok is not None:
-                out.append("\nResponse 200 (application/json):")
-                out.append(schema_summary(ok, components, 1))
-            else:
-                codes = ", ".join(sorted(op.get("responses", {})))
-                out.append(f"\nResponses: {codes}")
-        text = "\n".join(out)
+            wanted = args.method.upper()
+            chosen = [op for op in matching if op[1] == wanted]
+            if not chosen:
+                have = ", ".join(op[1] for op in matching)
+                raise SystemExit(f"error: {args.path} has no {wanted}; it has {have}")
+            matching = chosen
+        out = []
+        for tag, method, path, page, summary in matching:
+            url, _, body = fetch_markdown(page)
+            out.append(f"# source: {url}\n\n## {method} {path}\ntag: {tag}    page: {page_url(page)}\n{summary}\n\n{body.strip()}")
+        text = "\n\n".join(out)
     else:
         terms = [t.lower() for t in args.terms]
-        rows: list[str] = []
-        for path in sorted(paths):
-            entry = paths[path]
-            methods = [m for m in HTTP_METHODS if m in entry]
-            haystack = " ".join(
-                [path]
-                + [entry[m].get("operationId", "") for m in methods]
-                + [entry[m].get("summary", "") for m in methods]
-                + [" ".join(entry[m].get("tags", [])) for m in methods]
-            ).lower()
+        by_path: dict[str, list[tuple[str, str, str, str, str]]] = {}
+        for op in operations:
+            by_path.setdefault(op[2], []).append(op)
+        rows = []
+        for path in sorted(by_path):
+            ops = by_path[path]
+            haystack = " ".join(f"{tag} {method} {p} {page.rsplit('/', 1)[-1]} {summary}" for tag, method, p, page, summary in ops).lower()
             if all(t in haystack for t in terms):
-                op_ids = ", ".join(entry[m].get("operationId", m) for m in methods)
-                rows.append(f"{', '.join(m.upper() for m in methods):<22} {path:<58} {op_ids}")
+                methods = ", ".join(op[1] for op in ops)
+                names = ", ".join(op[3].rsplit("/", 1)[-1] for op in ops)
+                rows.append(f"{methods:<22} {path:<58} {names}")
         if not rows:
-            raise SystemExit(f"no endpoint matches {' '.join(args.terms)!r}; tags are: {', '.join(sorted({t['name'] for t in document.get('tags', [])}))}")
-        header = f"# source: {RESTAPI_URL}\n# {len(rows)} of {len(paths)} paths; use --path <path> for parameters and schemas\n"
+            tags = ", ".join(sorted({op[0] for op in operations}))
+            raise SystemExit(f"no endpoint matches {' '.join(args.terms)!r}; tags are: {tags}")
+        header = f"# source: {source}\n# {len(rows)} of {len(by_path)} paths; use --path <path> for parameters and schemas\n"
         text = header + "\n".join(rows)
 
-    if args.max_chars and len(text) > args.max_chars:
-        print(text[: args.max_chars])
-        print(f"\n... truncated at {args.max_chars} characters; raise --max-chars to see more")
-    else:
-        print(text)
+    emit(text, args.max_chars)
     return 0
 
 
@@ -789,11 +770,11 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    refresh_help = "download objects.inv again even if the cached copy is less than 24 hours old"
+    refresh_help = "download llms.txt and llms-full.txt again even if the cached copies are less than 24 hours old"
     parser.add_argument("--refresh", action="store_true", help=refresh_help)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_search = sub.add_parser("search", help="list inventory entries whose name or title contains every term")
+    p_search = sub.add_parser("search", help="list pages, sections, SDK symbols, and CLI commands whose name or title contains every term")
     # Accepted after the subcommand as well. SUPPRESS keeps the subparser from
     # overwriting the value the top-level flag set.
     p_search.add_argument("--refresh", action="store_true", default=argparse.SUPPRESS, help=refresh_help)
@@ -801,23 +782,22 @@ def main(argv: list[str] | None = None) -> int:
     p_search.add_argument(
         "--role",
         action="append",
-        choices=sorted(ROLE_ALIASES),
-        help=(
-            "keep only entries of this kind; repeatable. doc: pages. label: reST section targets. "
-            "cli: options of roboto subcommands. module: Python modules. class: classes and exceptions. "
-            "function: functions, methods, and properties. attribute: attributes, module data, and type aliases"
-        ),
+        choices=sorted(ROLES),
+        help="keep only entries of this kind; repeatable. " + ". ".join(f"{k}: {v}" for k, v in ROLES.items()),
     )
     p_search.add_argument("--limit", type=int, default=25, help="maximum entries to print (default 25)")
     p_search.set_defaults(func=cmd_search)
 
     p_fetch = sub.add_parser(
         "fetch",
-        help="print a page as text; with a symbol name or #anchor, print only that symbol's or section's text",
+        help="print a page as Markdown; with a symbol, CLI command, or #anchor, print only that part",
     )
     p_fetch.add_argument(
         "target",
-        help="page path (learn/sdk), URL under https://docs.roboto.ai/, page#anchor, or an inventory name (roboto.Dataset.from_id)",
+        help=(
+            f"page path (learn/sdk), URL under {BASE_URL}, page#anchor, a Python name (roboto.Dataset.from_id), "
+            "or a CLI command in quotes ('roboto datasets create')"
+        ),
     )
     p_fetch.add_argument("--max-chars", type=int, default=20000, help="truncate output after this many characters (0 = no limit)")
     p_fetch.add_argument("--refresh", action="store_true", default=argparse.SUPPRESS, help=refresh_help)
@@ -839,11 +819,11 @@ def main(argv: list[str] | None = None) -> int:
         "restapi",
         help="list REST API endpoints matching every term, or with --path print one endpoint's parameters and schemas",
     )
-    p_restapi.add_argument("terms", nargs="*", help="every term must appear in the endpoint's path, tag, operation ID, or summary")
+    p_restapi.add_argument("terms", nargs="*", help="every term must appear in the endpoint's method, path, tag, or summary")
     p_restapi.add_argument("--path", help="print this endpoint in full, for example /v1/layouts/create")
     p_restapi.add_argument("--method", help="with --path, print only this HTTP method")
     p_restapi.add_argument("--max-chars", type=int, default=20000, help="truncate output after this many characters (0 = no limit)")
-    p_restapi.add_argument("--refresh", action="store_true", default=argparse.SUPPRESS, help="download restapi.html again even if the cached copy is less than 24 hours old")
+    p_restapi.add_argument("--refresh", action="store_true", default=argparse.SUPPRESS, help="download the REST API overview page again even if the cached copy is less than 24 hours old")
     p_restapi.set_defaults(func=cmd_restapi)
 
     args = parser.parse_args(argv)

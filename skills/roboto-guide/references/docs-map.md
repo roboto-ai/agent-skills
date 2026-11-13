@@ -1,6 +1,6 @@
-# Map of docs.roboto.ai
+# Map of the Roboto docs
 
-Read this before fetching anything. It says which page answers which kind of question, so you fetch one page instead of several. Page paths are relative to `https://docs.roboto.ai/`; pass them to `scripts/roboto_docs.py fetch <path>`. The page list was generated from the site's index on the date recorded as `verified-on` in the `metadata` block of `SKILL.md`. If a path here returns an error, run `scripts/roboto_docs.py search <term>` and use what the live inventory says. The inventory also has four table-of-contents pages this map leaves out because they hold only links: `index`, `learn/index`, `reference/index`, and `roboql/index`.
+Read this before fetching anything. It says which page answers which kind of question, so you fetch one page instead of several. Page paths are relative to `https://www.roboto.ai/docs/`; pass them to `scripts/roboto_docs.py fetch <path>`, which prints the page's Markdown (the page URL plus `.md`). The page paths were checked against the site's `llms.txt` on 2026-11-12. If a path here returns an error, run `scripts/roboto_docs.py search <term>` and use what the live index says. The site also has four table-of-contents pages this map leaves out because they hold only links: `index`, `learn`, `reference`, and `roboql`.
 
 ## How the site is organized
 
@@ -16,7 +16,7 @@ Read this before fetching anything. It says which page answers which kind of que
 
 | Page | Title | Fetch it when the question is about |
 |---|---|---|
-| `getting-started/index` | Get Started | Onboarding overview |
+| `getting-started` | Get Started | Onboarding overview |
 | `getting-started/account` | Account | Sign-up, choosing an Individual or Team account, and a tour of the web app's main pages (Home, Search, Collections, Actions, Action Hub, Settings) |
 | `getting-started/programmatic-access` | Programmatic Access | Personal access tokens, the exact `~/.roboto/config.json` layout, device tokens, and a pointer to the REST API |
 
@@ -33,7 +33,7 @@ Read this before fetching anything. It says which page answers which kind of que
 | `learn/formats` | Formats | The supported log formats (ROS 1 and 2, PX4, ArduPilot, Parquet, CSV, video, journal) and the action that ingests each |
 | `learn/secrets` | Secrets | Storing third-party API keys and passing them to actions |
 | `learn/storage` | Storage | Where files live, bring-your-own S3 bucket, import from external storage |
-| `learn/ai/index` | Agents | Overview of Roboto's AI features |
+| `learn/ai` | Agents | Overview of Roboto's AI features |
 | `learn/ai/agents` | Agents and Threads | Starting agent threads, streaming their events, forking a thread, client tools |
 | `learn/ai/goals` | Goals | Structured outcomes attached to one turn of a thread, which the AI must achieve before the turn completes; the three goal types (dataset summary, dataset triage, create events), how to declare them, and how to read their results |
 | `learn/ai/skills` | Skills | Roboto's stored, versioned Markdown procedures for its AI. These are not Agent Skills for coding agents |
@@ -45,26 +45,26 @@ Read this before fetching anything. It says which page answers which kind of que
 
 | Page | Title | Fetch it when the question is about |
 |---|---|---|
-| `user-guides/index` | User Guides | The list of guides plus links to blog walkthroughs |
-| `user-guides/get-started-ros` | Get Started | Uploading and ingesting a ROS log (`.bag` for ROS 1; `.mcap` or `.db3` for ROS 2) in the web app |
-| `user-guides/get-started-px4` | Get Started | Uploading and ingesting a `.ulg` log in the web app |
+| `user-guides` | User Guides | The list of guides plus links to blog walkthroughs |
+| `user-guides/working-with-ros-logs/get-started-ros` | Get Started | Uploading and ingesting a ROS log (`.bag` for ROS 1; `.mcap` or `.db3` for ROS 2) in the web app |
+| `user-guides/working-with-px4-logs/get-started-px4` | Get Started | Uploading and ingesting a `.ulg` log in the web app |
 | `user-guides/working-with-ros-logs` | Working with ROS Logs | Hub page only: preparation steps and links to the ROS get-started, visualize, search, and trigger guides. Fetch the sub-guide, not this page |
 | `user-guides/working-with-px4-logs` | Working with PX4 Logs | Hub page only: preparation steps and links to the PX4 get-started, visualize, auto-tag, search, trigger, and flight review guides. Fetch the sub-guide, not this page |
-| `user-guides/search-ros` / `user-guides/search-px4` | Search Data | Searching ROS or PX4 datasets and files with RoboQL by metadata, tags, and message path statistics (min, max, mean, median, boolean counts) |
-| `user-guides/visualize-ros` / `user-guides/visualize-px4` | Visualize Data | The visualizer's panel types (plot, log, map, raw; image for ROS), console log search, sharing a workspace by URL, and, for ROS, comparing multiple logs. UI walkthrough only: for what a layout or workspace holds as data, see `domain/layouts` below and the cookbook's layouts section |
-| `user-guides/trigger-ros` / `user-guides/trigger-px4` | ROS Triggers / PX4 Triggers | Enabling or creating the ingestion trigger (`ros_ingestion` or `ulog_ingestion`) in the web app so uploads ingest automatically |
-| `user-guides/auto-tag-px4` | Auto-Tag Logs | Running the `roboto-public/tag_ulog` Action Hub action, which tags ULog files with `ERROR_<module>` from console log errors |
+| `user-guides/working-with-ros-logs/search-ros` / `user-guides/working-with-px4-logs/search-px4` | Search Data | Searching ROS or PX4 datasets and files with RoboQL by metadata, tags, and message path statistics (min, max, mean, median, boolean counts) |
+| `user-guides/working-with-ros-logs/visualize-ros` / `user-guides/working-with-px4-logs/visualize-px4` | Visualize Data | The visualizer's panel types (plot, log, map, raw; image for ROS), console log search, sharing a workspace by URL, and, for ROS, comparing multiple logs. UI walkthrough only: for what a layout or workspace holds as data, see `domain/layouts` below and the cookbook's layouts section |
+| `user-guides/working-with-ros-logs/trigger-ros` / `user-guides/working-with-px4-logs/trigger-px4` | ROS Triggers / PX4 Triggers | Enabling or creating the ingestion trigger (`ros_ingestion` or `ulog_ingestion`) in the web app so uploads ingest automatically |
+| `user-guides/working-with-px4-logs/auto-tag-px4` | Auto-Tag Logs | Running the `roboto-public/tag_ulog` Action Hub action, which tags ULog files with `ERROR_<module>` from console log errors |
 | `user-guides/create-events-on-data` | Create Events on Data | Creating events that link datasets, files, topics, or message paths to a timespan, and retrieving them with the SDK |
 | `user-guides/plot-transform-functions` | Plot Transform Functions | Transforming signals in plots, and when to use a derived topic instead |
 | `user-guides/working-with-collections` | Working with Collections | Building and versioning collections |
-| `user-guides/running-your-first-action-cli` | Run Your First Action (CLI) | Creating a dataset, uploading a bag, invoking an Action Hub action with `roboto actions invoke`, and following it with `roboto invocations status --tail`. Take the invoke flags and the action name from `references/cli-cookbook.md` or `roboto actions invoke --help` rather than from this page |
-| `user-guides/running-your-first-action-ui` | Run Your First Action (UI) | The same first-action walkthrough in the web app |
-| `user-guides/creating-your-own-action` | Create Your Own Action | Scaffolding, building, and deploying an action. To build one end to end, use the `create-roboto-action` skill instead of this page |
+| `user-guides/process-data-actions/running-your-first-action-cli` | Run Your First Action (CLI) | Creating a dataset, uploading a bag, invoking an Action Hub action with `roboto actions invoke`, and following it with `roboto invocations status --tail`. Take the invoke flags and the action name from `references/cli-cookbook.md` or `roboto actions invoke --help` rather than from this page |
+| `user-guides/process-data-actions/running-your-first-action-ui` | Run Your First Action (UI) | The same first-action walkthrough in the web app |
+| `user-guides/process-data-actions/creating-your-own-action` | Create Your Own Action | Scaffolding, building, and deploying an action. To build one end to end, use the `create-roboto-action` skill instead of this page |
 | `user-guides/process-data-actions` | Process Data with Actions | Hub page only: links to the two run-your-first-action guides and create-your-own-action |
 | `user-guides/process-data-agents` | Process Data with Agents | Hub page only: how agents differ from actions, then links to the auto-triage and auto-curate guides |
-| `user-guides/auto-triage-robotics-data` | Auto-Triage Your Data | Building skills that define triage labels and an agent with goals that tags each new flight log, marks events on its timeline, and writes a triage report as the dataset summary |
-| `user-guides/auto-curate-skills-agents` | Auto-Curate Your Data | Building a skill that defines an event of interest and an agent with a goal that creates those events and adds them to a collection |
-| `user-guides/flight-review-reports` | Flight Review Reports | Generating, viewing, and sharing a PX4 Flight Review HTML report by invoking the `px4_flight_review` action on a ULog file |
+| `user-guides/process-data-agents/auto-triage-robotics-data` | Auto-Triage Your Data | Building skills that define triage labels and an agent with goals that tags each new flight log, marks events on its timeline, and writes a triage report as the dataset summary |
+| `user-guides/process-data-agents/auto-curate-skills-agents` | Auto-Curate Your Data | Building a skill that defines an event of interest and an agent with a goal that creates those events and adds them to a collection |
+| `user-guides/working-with-px4-logs/flight-review-reports` | Flight Review Reports | Generating, viewing, and sharing a PX4 Flight Review HTML report by invoking the `px4_flight_review` action on a ULog file |
 | `user-guides/using-ai-chat` | Using AI Chat | The AI chat sidebar in the web app: opening it, its context awareness, and example prompts. To read or search threads from code, see `ai` below |
 | `user-guides/use-roboto-mcp-server` | Use the Roboto MCP Server | Per-client setup for `mcp.roboto.ai` |
 | `user-guides/connect-mcp-servers` | Connect MCP Servers to Roboto | Adding third-party MCP servers to Roboto's agents |
@@ -84,14 +84,14 @@ Read this before fetching anything. It says which page answers which kind of que
 
 | Page | Title | Fetch it when the question is about |
 |---|---|---|
-| `reference/cli` | CLI | Every `roboto` command and option, generated from the CLI's argument parser, so it is complete. The page is large: pass `--max-chars`, or find the option with `search --role cli` |
-| `reference/python-sdk` | Python SDK | A table of the eight key classes and a link to the module tree at `reference/python-sdk/roboto/index` |
-| `reference/rest-api` | REST API | A one-line stub that links to `https://docs.roboto.ai/restapi.html`, a page too large to fetch as text. Use `python3 scripts/roboto_docs.py restapi <term>` to list matching endpoints and `restapi --path /v1/... [--method get]` to print one endpoint's parameters, request body, and response schema. An endpoint's description says when its reads are eventually consistent |
+| `reference/cli` | CLI | An index of the `roboto` command groups. Each group has its own page, `reference/cli/<group>` (for example `reference/cli/datasets`), generated from the CLI's argument parser, so it lists every subcommand and option. Fetch one subcommand with `fetch "roboto datasets create"`, or find it with `search --role cli` |
+| `reference/python-sdk` | Python SDK | A table of the eight key classes and a link to the module tree at `reference/python-sdk/roboto` |
+| `reference/rest-api` | REST API | An overview listing every endpoint by tag, with one page per operation under `reference/rest-api/<tag>/<operation>`. Use `python3 scripts/roboto_docs.py restapi <term>` to list matching endpoints and `restapi --path /v1/... [--method get]` to print each operation's page: access control, parameters, request body, responses, and examples. An endpoint's description says when its reads are eventually consistent |
 | `reference/action-json` | Action Configuration | The `action.json` schema |
 
 ### Python SDK module pages
 
-Each module has a page at `reference/python-sdk/roboto/<module path>/index`. The public classes you will use most are re-exported from the top-level `roboto` package, so `from roboto import Dataset` works even though the class's page lives under `domain/datasets`. To get one class's section rather than the whole module page, fetch the symbol: `scripts/roboto_docs.py fetch roboto.domain.datasets.Dataset`.
+Each module has a page at `reference/python-sdk/roboto/<module path>`, titled with its import path. The public classes you will use most are re-exported from the top-level `roboto` package, so `from roboto import Dataset` works even though the class's page lives under `domain/datasets/dataset`. To get one class's or method's section rather than the whole module page, fetch the symbol by either name: `scripts/roboto_docs.py fetch roboto.Dataset.from_id` follows the re-export to the defining page.
 
 | Module | Main classes | What it covers |
 |---|---|---|
@@ -123,11 +123,11 @@ Each module has a page at `reference/python-sdk/roboto/<module path>/index`. The
 | `experimental/sessions`, `experimental/topics`, `experimental/video` | `Session`, session-scoped `Topic`, frame extraction | Newer APIs that live under `roboto.experimental`. Import with `from roboto.experimental.sessions import Session`; the module form `import roboto.experimental.sessions as x` fails. They raise `ExperimentalWarning` on first use; scripts ignore it at the top, as the cookbook template shows. `experimental/video` needs the `video` extra |
 | `formats/mcap`, `formats/parquet` | | Low-level readers used by ingestion actions |
 
-## Outside docs.roboto.ai
+## Outside the docs site
 
 | Resource | URL | Use |
 |---|---|---|
-| SDK README | https://raw.githubusercontent.com/roboto-ai/roboto-python-sdk/refs/heads/main/README.md | The install instructions that the SDK & CLI page on docs.roboto.ai defers to: SDK (pip, extras), CLI (Homebrew, `.deb`, standalone binaries), and the command that connects the Roboto MCP server |
+| SDK README | https://raw.githubusercontent.com/roboto-ai/roboto-python-sdk/refs/heads/main/README.md | The install instructions that the SDK & CLI page (`learn/sdk`) defers to: SDK (pip, extras), CLI (Homebrew, `.deb`, standalone binaries), and the command that connects the Roboto MCP server |
 | SDK source | https://github.com/roboto-ai/roboto-python-sdk | The implementation, for when a docstring is not enough |
 | Latest CLI release | https://github.com/roboto-ai/roboto-python-sdk/releases/latest | Binaries for Linux, macOS, and Windows, and the version number to compare against `roboto --version` |
 | Example notebooks | https://github.com/roboto-ai/roboto-python-sdk/tree/main/examples | `fetch-topic-data`, `analyze-px4-topic-data`, `analyze-1000-px4-flights`, `similarity-search`, `agent_thread_client_tools.py` |
