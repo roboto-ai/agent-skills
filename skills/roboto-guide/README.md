@@ -46,7 +46,7 @@ In an agent without slash commands, point it at `roboto-guide/SKILL.md` and ask 
 ## What it does
 
 1. Classifies the request: get started, explain a concept, produce a CLI command, write a script, or answer about your data.
-2. Picks the documentation page that answers the question from a bundled map of the docs site, then fetches it with `scripts/roboto_docs.py`, which resolves page, symbol, and CLI command names to URLs through the site's `llms.txt` index and prints pages as Markdown. The same script lists REST API endpoints with their parameters and schemas, which is how questions about visualizer layouts, workspaces, saved views, and AI Chat threads get answered from data rather than from UI walkthroughs.
+2. Picks the documentation page that answers the question from a bundled map of the docs site, then fetches it with `scripts/roboto_docs.py`, which resolves page, symbol, and CLI command names through the site's `llms-full.txt` (every page's Markdown in one file) and prints pages as Markdown. The same script lists REST API endpoints with their parameters and schemas, which is how questions about visualizer layouts, workspaces, saved views, and AI Chat threads get answered from data rather than from UI walkthroughs.
 3. Verifies every SDK call against the latest release on PyPI with `uv run` before handing over a script, and checks CLI flags against your installed `roboto --help`.
 4. Tells you when your installed CLI or SDK is behind the latest release, and where to find the upgrade instructions.
 5. Writes scripts with an inline dependency header so `uv run script.py` resolves the latest SDK, keeps them read-only unless you ask for a write, and runs read-only scripts when it can.
@@ -71,5 +71,5 @@ The references carry one stamp, the `metadata` block in `SKILL.md`, naming the S
 
 ## Staying current
 
-Nothing in this skill pins an SDK version. The docs script reads the site's `llms.txt` and `llms-full.txt` at run time (cached for 24 hours; `--refresh` forces a new download), and signature checks resolve the newest `roboto` release from PyPI on each run. `python3 scripts/roboto_docs.py versions` compares the stamp in `SKILL.md` with the latest release on PyPI and GitHub, so the agent knows how far the SDK has moved since the references were checked. Updating the references means re-running the checks their first paragraphs describe and changing that one stamp.
+Nothing in this skill pins an SDK version. The docs script reads the site's `llms-full.txt` at run time (cached for 24 hours; `--refresh` forces a new download), and signature checks resolve the newest `roboto` release from PyPI on each run. `python3 scripts/roboto_docs.py versions` compares the stamp in `SKILL.md` with the latest release on PyPI and GitHub, so the agent knows how far the SDK has moved since the references were checked. Updating the references means re-running the checks their first paragraphs describe and changing that one stamp.
 

@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Resolve names to pages on the Roboto docs and print pages as Markdown.
 
-The docs live at https://www.roboto.ai/docs, a Blume site that publishes three
-things this script relies on:
+The docs live at https://www.roboto.ai/docs, a Blume site. This script reads
+two things it publishes:
 
-* ``llms.txt``, one ``- [title](url)`` line for every page, including one for
-  each Python SDK module, titled with its import path (``roboto.domain.datasets``).
-* ``llms-full.txt``, every page's Markdown in one file, each page opening with
-  a ``# <title>`` line and a ``Source: <url>`` line. ``search`` builds its index
-  from the page titles and headings in it.
-* ``<page url>.md``, the raw Markdown of any one page.
+* ``llms-full.txt``, every page's Markdown in one file (about 4 MB), each page
+  opening with a ``# <title>`` line and a ``Source: <url>`` line. Python SDK
+  module pages are titled with their import path (``roboto.domain.datasets``).
+  Every subcommand except ``versions`` and ``env`` reads it: ``search`` indexes
+  its titles and headings, and ``fetch`` and ``restapi`` print pages from it.
+* ``<page url>.md``, the same Markdown for one page, fetched only for a page
+  that is not in the cached ``llms-full.txt`` (one published since it was
+  downloaded, say).
 
 Subcommands:
 
@@ -39,11 +41,10 @@ Subcommands:
                                or summary contains every term. With --path
                                (and optionally --method), print each matching
                                operation's reference page: access control,
-                               parameters, request body, and responses. Reads
-                               reference/rest-api.md and caches it for 24 hours.
+                               parameters, request body, and responses.
 
-Downloaded indexes are cached under ``$XDG_CACHE_HOME/roboto-docs`` (override
-with ROBOTO_DOCS_CACHE_DIR) for 24 hours; ``--refresh`` downloads them again.
+``llms-full.txt`` is cached under ``$XDG_CACHE_HOME/roboto-docs`` (override
+with ROBOTO_DOCS_CACHE_DIR) for 24 hours; ``--refresh`` downloads it again.
 
 Standard library only. Runs on Python 3.9 or newer.
 """
@@ -70,7 +71,6 @@ SITE_PREFIX = "/docs/"
 # The retired Sphinx site. Its URLs now 301 to BASE_URL, and fetch still
 # accepts them so links in old notes keep working.
 LEGACY_BASE_URL = "https://docs.roboto.ai/"
-LLMS_TXT_URL = BASE_URL + "llms.txt"
 LLMS_FULL_URL = BASE_URL + "llms-full.txt"
 RESTAPI_PAGE = "reference/rest-api"
 USER_AGENT = "roboto-guide-skill (+https://github.com/roboto-ai/agent-skills)"
@@ -122,8 +122,6 @@ EXPORT_BULLET = re.compile(r"^- \[`?(?P<name>\w+)`?\]\((?P<link>/docs/[^)#\s]+)#
 EXPORT_KINDS = {"class": "class", "exception": "class", "function": "function", "data": "attribute", "type alias": "attribute"}
 # A property or attribute in an SDK page: ``- **Dataset.created** (`type`): ...``.
 ATTRIBUTE_BULLET = re.compile(r"^- \*\*([A-Za-z_][\w.]*)\*\*")
-# An ``llms.txt`` entry: ``- [title](url)`` with an optional ``: summary``.
-LLMS_LINE = re.compile(r"^- \[(?P<title>[^\]]+)\]\((?P<url>[^)\s]+)\)(?::\s*(?P<summary>.*))?$")
 # A REST operation in reference/rest-api.md:
 # ``- [`POST /v1/actions`](/docs/reference/rest-api/actions/create-action) — Create action.``
 REST_LINE = re.compile(r"^- \[`(?P<method>[A-Z]+) (?P<path>[^`]+)`\]\((?P<link>[^)]+)\)\s*(?:—\s*(?P<summary>.*?))?\.?\s*$")
@@ -242,21 +240,28 @@ def sdk_symbol_name(module: str, heading_text: str) -> str:
     return f"{module}.{heading_text.strip('`').removesuffix('()')}"
 
 
-def load_llms_pages(refresh: bool = False) -> list[tuple[str, str, str]]:
-    """Return (title, page path, summary) for every ``llms.txt`` entry."""
-    rows = []
-    for line in cached_text("llms.txt", LLMS_TXT_URL, refresh=refresh).splitlines():
-        match = LLMS_LINE.match(line.strip())
-        if match and match["url"].startswith(BASE_URL.rstrip("/")):
-            rows.append((match["title"], page_path(match["url"]), match["summary"] or ""))
-    return rows
+_PAGES: dict[str, tuple[str, str]] | None = None
+
+
+def load_pages(refresh: bool = False) -> dict[str, tuple[str, str]]:
+    """Map every page path to (title, Markdown body), read from ``llms-full.txt``.
+
+    The file holds every page of the site, each body identical to the page's
+    ``.md``, so one cached download serves search, fetch, and restapi. It is
+    parsed once per run; ``refresh`` on the first call downloads it again.
+    """
+    global _PAGES
+    if _PAGES is None:
+        full = cached_text("llms-full.txt", LLMS_FULL_URL, refresh=refresh, timeout=120.0)
+        _PAGES = {path: (title, "\n".join(body)) for title, path, body in split_full_pages(full)}
+    return _PAGES
 
 
 def sdk_modules(refresh: bool = False) -> dict[str, str]:
-    """Map each SDK module's import path to its page path."""
+    """Map each SDK module's import path to its page path (module pages are titled with it)."""
     return {
         title: path
-        for title, path, _ in load_llms_pages(refresh=refresh)
+        for path, (title, _) in load_pages(refresh=refresh).items()
         if path.startswith(SDK_SECTION) and re.fullmatch(r"roboto(\.\w+)*", title)
     }
 
@@ -293,9 +298,9 @@ def load_index(refresh: bool = False) -> list[tuple[str, str, str, str]]:
     subcommand. REST API operation pages give ``doc`` rows only; the
     ``restapi`` subcommand covers them in detail.
     """
-    full = cached_text("llms-full.txt", LLMS_FULL_URL, refresh=refresh, timeout=120.0)
     rows: list[tuple[str, str, str, str]] = []
-    for title, path, body in split_full_pages(full):
+    for path, (title, text) in load_pages(refresh=refresh).items():
+        body = text.splitlines()
         url = page_url(path)
         if path.startswith(SDK_SECTION):
             module = title
@@ -385,10 +390,10 @@ def moved_page(path: str) -> str | None:
 
     Sphinx section pages ended in ``/index`` and Blume's do not, and some
     user guides moved into a subfolder (``user-guides/get-started-ros`` is now
-    ``user-guides/working-with-ros-logs/get-started-ros``). A unique
-    ``llms.txt`` page with the same last segment is taken as the new home.
+    ``user-guides/working-with-ros-logs/get-started-ros``). A unique page in
+    the same section with the same last segment is taken as the new home.
     """
-    live = {page for _, page, _ in load_llms_pages()}
+    live = set(load_pages())
     if path.endswith("/index") and path[: -len("/index")] in live:
         return path[: -len("/index")]
     leaf = path.rsplit("/", 1)[-1]
@@ -397,19 +402,29 @@ def moved_page(path: str) -> str | None:
 
 
 def fetch_markdown(path: str, follow_moves: bool = True) -> tuple[str, str, str]:
-    """Return (``.md`` URL, title, body) of one page. Exits on a missing page."""
+    """Return (source, title, body) of one page. Exits on a missing page.
+
+    The page comes from the cached ``llms-full.txt``. A page not in it, such
+    as one published since the cache was written, is fetched as ``<url>.md``.
+    When that fails too (a 404, or no network), the path is tried as a moved
+    Sphinx path against the cached pages.
+    """
+    pages = load_pages()
+    if path in pages:
+        title, body = pages[path]
+        return f"{page_url(path)} (via llms-full.txt)", title, body
     url = page_url(path) + ".md" if path != "index" else BASE_URL + "index.md"
     try:
         raw = http_get(url).decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            moved = moved_page(path) if follow_moves else None
-            if moved:
-                print(f"note: {path} is now {moved}; using that page", file=sys.stderr)
-                return fetch_markdown(moved, follow_moves=False)
-            raise SystemExit(f"error: no page at {url}; try `search` to find the page path")
-        raise SystemExit(f"error: {url} returned HTTP {exc.code}")
     except (urllib.error.URLError, OSError) as exc:
+        moved = moved_page(path) if follow_moves else None
+        if moved:
+            print(f"note: {path} is now {moved}; using that page", file=sys.stderr)
+            return fetch_markdown(moved, follow_moves=False)
+        if isinstance(exc, urllib.error.HTTPError):
+            if exc.code == 404:
+                raise SystemExit(f"error: no page at {url}; try `search` to find the page path")
+            raise SystemExit(f"error: {url} returned HTTP {exc.code}")
         raise SystemExit(f"error: could not fetch {url}: {exc}")
     if raw.lstrip().startswith("<"):
         raise SystemExit(f"error: {url} returned HTML, not Markdown")
@@ -454,7 +469,7 @@ def cut_section(path: str, title: str, body: str, anchor: str) -> str | None:
 def resolve_python_name(name: str, refresh: bool, hops: int = 0) -> tuple[str, str]:
     """Map a dotted Python name to (page path, anchor), anchor "" for a whole module.
 
-    The longest module prefix with a page in ``llms.txt`` gives the page. When
+    The longest module prefix with a module page gives the page. When
     the rest of the name is not documented there, the page's own link to it
     (package pages list re-exports, e.g. ``roboto`` links ``Dataset`` to
     ``roboto.domain.datasets.dataset``) is followed, at most three times.
@@ -517,6 +532,7 @@ def emit(text: str, max_chars: int) -> None:
 
 
 def cmd_fetch(args: argparse.Namespace) -> int:
+    load_pages(refresh=args.refresh)
     path, anchor = resolve_target(args.target, refresh=args.refresh)
     url, title, body = fetch_markdown(path)
     text = body.strip()
@@ -698,11 +714,12 @@ def cmd_versions(args: argparse.Namespace) -> int:
 def load_rest_operations(refresh: bool = False) -> list[tuple[str, str, str, str, str]]:
     """Return (tag, method, path, page path, summary) for every REST API operation.
 
-    Read from the REST API overview page, which lists each operation under a
+    Read from the REST API overview page (cached with every other page in
+    ``llms-full.txt``), which lists each operation under a
     ``## <tag>`` heading as ``- [`METHOD /path`](link) — Summary.``.
     """
-    markdown = cached_text("rest-api.md", page_url(RESTAPI_PAGE) + ".md", refresh=refresh)
-    _, body = strip_frontmatter(markdown)
+    load_pages(refresh=refresh)
+    _, _, body = fetch_markdown(RESTAPI_PAGE)
     operations = []
     tag = ""
     for line in body.splitlines():
@@ -770,7 +787,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    refresh_help = "download llms.txt and llms-full.txt again even if the cached copies are less than 24 hours old"
+    refresh_help = "download llms-full.txt again even if the cached copy is less than 24 hours old"
     parser.add_argument("--refresh", action="store_true", help=refresh_help)
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -823,7 +840,7 @@ def main(argv: list[str] | None = None) -> int:
     p_restapi.add_argument("--path", help="print this endpoint in full, for example /v1/layouts/create")
     p_restapi.add_argument("--method", help="with --path, print only this HTTP method")
     p_restapi.add_argument("--max-chars", type=int, default=20000, help="truncate output after this many characters (0 = no limit)")
-    p_restapi.add_argument("--refresh", action="store_true", default=argparse.SUPPRESS, help="download the REST API overview page again even if the cached copy is less than 24 hours old")
+    p_restapi.add_argument("--refresh", action="store_true", default=argparse.SUPPRESS, help=refresh_help)
     p_restapi.set_defaults(func=cmd_restapi)
 
     args = parser.parse_args(argv)
