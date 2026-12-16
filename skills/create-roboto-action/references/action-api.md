@@ -2,7 +2,7 @@
 
 This file is a pre-scaffold map of the Action authoring surface: enough to run the requirements interview of SKILL.md Phase 1 and decide how an action takes input, reads parameters, and writes output before any files exist.
 
-It is not the authority; it is the lowest rung of the SKILL.md "Ground truth" ladder. The SDK changes and this file does not, so it tells you what to look up rather than what to trust. Confirm every signature you call against the installed SDK, the generated `DEVELOPING.md`, or the `docs.roboto.ai` pages linked below. Where this file and a live source disagree, the live source wins.
+It is not the authority; it is the lowest rung of the SKILL.md "Ground truth" ladder. The SDK changes and this file does not, so it tells you what to look up rather than what to trust. Confirm every signature you call against the installed SDK, the generated `DEVELOPING.md`, or the Roboto docs pages linked below. Where this file and a live source disagree, the live source wins.
 
 ## Durable references
 
@@ -10,15 +10,15 @@ These paths are stable; prefer them over search results.
 
 | Resource | URL |
 |---|---|
-| Actions concept guide | https://docs.roboto.ai/learn/actions.html |
-| Create your own action | https://docs.roboto.ai/user-guides/creating-your-own-action.html |
-| Python SDK reference index | https://docs.roboto.ai/reference/python-sdk.html |
-| `InvocationContext` | https://docs.roboto.ai/reference/python-sdk/roboto/action_runtime/invocation_context/index.html |
-| `ActionInput` | https://docs.roboto.ai/reference/python-sdk/roboto/action_runtime/action_input/index.html |
-| `ActionConfig` (the `action.json` schema) | https://docs.roboto.ai/reference/python-sdk/roboto/domain/actions/index.html#roboto.domain.actions.ActionConfig |
-| `ActionParameter` | https://docs.roboto.ai/reference/python-sdk/roboto/domain/actions/action_record/index.html#roboto.domain.actions.action_record.ActionParameter |
-| RoboQL query language | https://docs.roboto.ai/roboql/index.html |
-| Programmatic access / tokens | https://docs.roboto.ai/getting-started/programmatic-access.html |
+| Actions concept guide | https://www.roboto.ai/docs/learn/actions |
+| Create your own action | https://www.roboto.ai/docs/user-guides/process-data-actions/creating-your-own-action |
+| Python SDK reference index | https://www.roboto.ai/docs/reference/python-sdk |
+| `InvocationContext` | https://www.roboto.ai/docs/reference/python-sdk/roboto/action_runtime/invocation_context |
+| `ActionInput` | https://www.roboto.ai/docs/reference/python-sdk/roboto/action_runtime/action_input/action_input |
+| `ActionConfig` (the `action.json` schema) | https://www.roboto.ai/docs/reference/python-sdk/roboto/domain/actions/action_config#roboto.domain.actions.action_config.ActionConfig |
+| `ActionParameter` | https://www.roboto.ai/docs/reference/python-sdk/roboto/domain/actions/action_record#roboto.domain.actions.action_record.ActionParameter |
+| RoboQL query language | https://www.roboto.ai/docs/roboql |
+| Programmatic access / tokens | https://www.roboto.ai/docs/getting-started/programmatic-access |
 | SDK source | https://github.com/roboto-ai/roboto-python-sdk |
 | Project template source | https://github.com/roboto-ai/cookiecutter-roboto-actions |
 
