@@ -2,13 +2,18 @@
 """Resolve names to pages on the Roboto docs and print pages as Markdown.
 
 The docs live at https://www.roboto.ai/docs, a Blume site. This script reads
-two things it publishes:
+three things it publishes:
 
-* ``llms-full.txt``, every page's Markdown in one file (about 4 MB), each page
+* ``llms-full.txt``, every page's Markdown in one file (about 5 MB), each page
   opening with a ``# <title>`` line and a ``Source: <url>`` line. Python SDK
   module pages are titled with their import path (``roboto.domain.datasets``).
   Every subcommand except ``versions`` and ``env`` reads it: ``search`` indexes
   its titles and headings, and ``fetch`` and ``restapi`` print pages from it.
+* ``reference/python-sdk/objects.json``, the SDK symbol index (about 3 MB):
+  every documented module, class, function, method, property, and attribute,
+  by the name you import it by, with the URL and anchor that documents it.
+  ``search`` lists SDK symbols from it, and ``fetch`` resolves dotted names
+  (``roboto.Dataset.from_id``) through it.
 * ``<page url>.md``, the same Markdown for one page, fetched only for a page
   that is not in the cached ``llms-full.txt`` (one published since it was
   downloaded, say).
@@ -43,8 +48,9 @@ Subcommands:
                                operation's reference page: access control,
                                parameters, request body, and responses.
 
-``llms-full.txt`` is cached under ``$XDG_CACHE_HOME/roboto-docs`` (override
-with ROBOTO_DOCS_CACHE_DIR) for 24 hours; ``--refresh`` downloads it again.
+``llms-full.txt`` and ``objects.json`` are cached under
+``$XDG_CACHE_HOME/roboto-docs`` (override with ROBOTO_DOCS_CACHE_DIR) for 24
+hours; ``--refresh`` downloads them again.
 
 Standard library only. Runs on Python 3.9 or newer.
 """
@@ -72,6 +78,7 @@ SITE_PREFIX = "/docs/"
 # accepts them so links in old notes keep working.
 LEGACY_BASE_URL = "https://docs.roboto.ai/"
 LLMS_FULL_URL = BASE_URL + "llms-full.txt"
+SYMBOLS_URL = BASE_URL + "reference/python-sdk/objects.json"
 RESTAPI_PAGE = "reference/rest-api"
 USER_AGENT = "roboto-guide-skill (+https://github.com/roboto-ai/agent-skills)"
 INVENTORY_MAX_AGE_SECONDS = 24 * 60 * 60
@@ -92,34 +99,28 @@ ROLES = {
     "doc": "one row per page; name is the page path, title the page title",
     "label": "h2 and h3 sections of guide pages, named <page>#<anchor>",
     "cli": "each roboto command group page and each subcommand, named like 'roboto datasets create'",
-    "module": "Python SDK module pages, named by import path",
-    "class": "classes and exceptions",
-    "function": "functions, methods, classmethods, and staticmethods",
-    "attribute": "properties, class attributes, module constants, and type aliases",
+    "module": "Python SDK modules, named by import path",
+    "class": "classes",
+    "exception": "exception classes",
+    "function": "module-level functions",
+    "method": "methods, classmethods, and staticmethods",
+    "property": "properties",
+    "attribute": "class attributes and module constants",
+    "type_alias": "type aliases",
+}
+# Wider roles that also keep related kinds, so ``--role function`` finds
+# methods and ``--role attribute`` finds properties.
+ROLE_GROUPS = {
+    "class": {"class", "exception"},
+    "function": {"function", "method"},
+    "attribute": {"attribute", "property", "type_alias"},
 }
 
-# SDK pages give every documented symbol a heading followed by a fenced
-# signature. The signature's first word says what the symbol is.
-SIGNATURE_KINDS = {
-    "class": "class",
-    "exception": "class",
-    "def": "function",
-    "async": "function",
-    "@classmethod": "function",
-    "@staticmethod": "function",
-    "@abstractmethod": "function",
-    "@property": "attribute",
-    "type": "attribute",
-}
 # SDK headings that group symbols rather than name one.
 SDK_GROUP_HEADINGS = {"Module Contents", "Package Contents", "Submodules"}
 
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
-# A package page's list of what it exports, each linked to the defining page:
-# ``- [Dataset](/docs/reference/python-sdk/...#roboto.domain.datasets.dataset.Dataset) (class): ...``.
-EXPORT_BULLET = re.compile(r"^- \[`?(?P<name>\w+)`?\]\((?P<link>/docs/[^)#\s]+)#(?P<anchor>[\w.]+)\)\s+\((?P<kind>[a-z ]+)\)")
-EXPORT_KINDS = {"class": "class", "exception": "class", "function": "function", "data": "attribute", "type alias": "attribute"}
 # A property or attribute in an SDK page: ``- **Dataset.created** (`type`): ...``.
 ATTRIBUTE_BULLET = re.compile(r"^- \*\*([A-Za-z_][\w.]*)\*\*")
 # A REST operation in reference/rest-api.md:
@@ -225,16 +226,6 @@ def headings(lines: list[str]) -> list[tuple[int, int, str]]:
     return found
 
 
-def symbol_kind(lines: list[str], heading_index: int) -> str:
-    """Classify an SDK heading by the first word of the signature under it."""
-    for line in lines[heading_index + 1: heading_index + 8]:
-        stripped = line.strip()
-        if not stripped or FENCE.match(stripped):
-            continue
-        return SIGNATURE_KINDS.get(stripped.split()[0], "attribute")
-    return "attribute"
-
-
 def sdk_symbol_name(module: str, heading_text: str) -> str:
     """``roboto.domain.datasets.dataset`` + ``Dataset.from_id()`` -> the symbol's full name."""
     return f"{module}.{heading_text.strip('`').removesuffix('()')}"
@@ -266,6 +257,27 @@ def sdk_modules(refresh: bool = False) -> dict[str, str]:
     }
 
 
+_SYMBOLS: dict[str, dict[str, str]] | None = None
+
+
+def load_symbols(refresh: bool = False) -> dict[str, dict[str, str]]:
+    """Map every SDK symbol's import name to its ``objects.json`` entry.
+
+    Each entry has ``kind`` (a key of ROLES), ``url`` (page and anchor), and,
+    for a name a package re-exports such as ``roboto.Dataset``, ``alias_of``
+    naming the object where it is defined.
+    """
+    global _SYMBOLS
+    if _SYMBOLS is None:
+        raw = cached_text("objects.json", SYMBOLS_URL, refresh=refresh)
+        try:
+            entries = json.loads(raw)["symbols"]
+        except (ValueError, KeyError) as exc:
+            raise SystemExit(f"error: {SYMBOLS_URL} is not the symbol index this script expects ({exc})")
+        _SYMBOLS = {entry["name"]: entry for entry in entries}
+    return _SYMBOLS
+
+
 def split_full_pages(full: str) -> list[tuple[str, str, list[str]]]:
     """Split ``llms-full.txt`` into (title, page path, body lines) per page.
 
@@ -289,45 +301,30 @@ def split_full_pages(full: str) -> list[tuple[str, str, list[str]]]:
 
 
 def load_index(refresh: bool = False) -> list[tuple[str, str, str, str]]:
-    """Return (name, role, url, title) rows built from ``llms-full.txt``.
+    """Return (name, role, url, title) rows for ``search``.
 
-    Roles are the keys of ROLES. Guide pages give a ``doc`` row and a ``label``
-    row per h2/h3 section. SDK module pages give a ``module`` row and one row
-    per documented symbol (headings and ``- **Name.attr**`` property bullets).
-    CLI pages give ``cli`` rows for the command group and each ``## roboto ...``
-    subcommand. REST API operation pages give ``doc`` rows only; the
-    ``restapi`` subcommand covers them in detail.
+    Roles are the keys of ROLES. SDK symbols come from ``objects.json``, with a
+    re-export's title naming the object it points to. Everything else comes
+    from ``llms-full.txt``: guide pages give a ``doc`` row and a ``label`` row
+    per h2/h3 section, and CLI pages give ``cli`` rows for the command group
+    and each ``## roboto ...`` subcommand. REST API operation pages give
+    ``doc`` rows only; the ``restapi`` subcommand covers them in detail.
     """
     rows: list[tuple[str, str, str, str]] = []
+    symbols = load_symbols(refresh=refresh)
+    for name, entry in symbols.items():
+        rows.append((name, entry["kind"], entry["url"], entry.get("alias_of") or name))
+    # A module page objects.json lists under another kind (or not at all)
+    # still gets a module row.
+    for module, path in sdk_modules(refresh=refresh).items():
+        if symbols.get(module, {}).get("kind") != "module":
+            rows.append((module, "module", page_url(path), module))
     for path, (title, text) in load_pages(refresh=refresh).items():
+        if path.startswith(SDK_SECTION):
+            continue
         body = text.splitlines()
         url = page_url(path)
-        if path.startswith(SDK_SECTION):
-            module = title
-            rows.append((module, "module", url, module))
-            for index, level, text in headings(body):
-                if level < 3 or text in SDK_GROUP_HEADINGS:
-                    continue
-                name = sdk_symbol_name(module, text)
-                rows.append((name, symbol_kind(body, index), f"{url}#{name}", name))
-            in_fence = False
-            for line in body:
-                if FENCE.match(line):
-                    in_fence = not in_fence
-                export = None if in_fence else EXPORT_BULLET.match(line)
-                if export and export["anchor"] != f"{module}.{export['name']}":
-                    # A re-export, such as roboto.Dataset: listed under the name
-                    # users import, linked to the page that defines it.
-                    target = page_url(page_path(export["link"])) + "#" + export["anchor"]
-                    kind = EXPORT_KINDS.get(export["kind"], "attribute")
-                    rows.append((f"{module}.{export['name']}", kind, target, export["anchor"]))
-                match = None if in_fence else ATTRIBUTE_BULLET.match(line)
-                if match and "." in match.group(1):
-                    name = f"{module}.{match.group(1)}"
-                    # Bullets have no anchor of their own; link the owning class.
-                    owner = name.rsplit(".", 1)[0]
-                    rows.append((name, "attribute", f"{url}#{owner}", name))
-        elif path == CLI_SECTION or path.startswith(CLI_SECTION + "/"):
+        if path == CLI_SECTION or path.startswith(CLI_SECTION + "/"):
             rows.append((title, "cli", url, title))
             for _, level, text in headings(body):
                 if level == 2 and text.startswith("roboto "):
@@ -345,7 +342,7 @@ def load_index(refresh: bool = False) -> list[tuple[str, str, str, str]]:
 def cmd_search(args: argparse.Namespace) -> int:
     rows = load_index(refresh=args.refresh)
     terms = [t.lower() for t in args.terms]
-    roles = set(args.role) if args.role else None
+    roles = set().union(*(ROLE_GROUPS.get(r, {r}) for r in args.role)) if args.role else None
 
     scored = []
     seen = set()
@@ -466,34 +463,21 @@ def cut_section(path: str, title: str, body: str, anchor: str) -> str | None:
     return None
 
 
-def resolve_python_name(name: str, refresh: bool, hops: int = 0) -> tuple[str, str]:
+def resolve_python_name(name: str, refresh: bool) -> tuple[str, str]:
     """Map a dotted Python name to (page path, anchor), anchor "" for a whole module.
 
-    The longest module prefix with a module page gives the page. When
-    the rest of the name is not documented there, the page's own link to it
-    (package pages list re-exports, e.g. ``roboto`` links ``Dataset`` to
-    ``roboto.domain.datasets.dataset``) is followed, at most three times.
+    A module page titled with the name wins. Otherwise ``objects.json`` gives
+    the page and anchor, which for a re-export such as ``roboto.Dataset`` is
+    the defining page. A name the index does not list is not documented.
     """
     modules = sdk_modules(refresh=refresh)
     if name in modules:
         return modules[name], ""
-    prefixes = [m for m in modules if name.startswith(m + ".")]
-    if not prefixes:
-        raise SystemExit(f"error: no SDK module page for '{name}'; try `search {name.rsplit('.', 1)[-1]}`")
-    module = max(prefixes, key=len)
-    path = modules[module]
-    _, title, body = fetch_markdown(path)
-    if cut_section(path, title or module, body, name) is not None:
-        return path, name
-    rest = name[len(module) + 1:]
-    first = rest.split(".", 1)[0]
-    exported = next(
-        (m["anchor"] for m in map(EXPORT_BULLET.match, body.splitlines()) if m and m["name"] == first),
-        None,
-    )
-    if exported and hops < 3 and exported != f"{module}.{first}":
-        return resolve_python_name(exported + rest[len(first):], refresh, hops + 1)
-    raise SystemExit(f"error: '{name}' is not documented on {page_url(path)}; try `search {rest.rsplit('.', 1)[-1]}`")
+    entry = load_symbols(refresh=refresh).get(name)
+    if entry is None:
+        raise SystemExit(f"error: '{name}' is not in the SDK symbol index; try `search {name.rsplit('.', 1)[-1]}`")
+    url = entry["url"]
+    return page_path(url), urllib.parse.unquote(url.split("#", 1)[1]) if "#" in url else ""
 
 
 def resolve_target(target: str, refresh: bool) -> tuple[str, str]:
@@ -787,7 +771,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    refresh_help = "download llms-full.txt again even if the cached copy is less than 24 hours old"
+    refresh_help = "download llms-full.txt and objects.json again even if the cached copies are less than 24 hours old"
     parser.add_argument("--refresh", action="store_true", help=refresh_help)
     sub = parser.add_subparsers(dest="command", required=True)
 

@@ -1,6 +1,6 @@
 # Map of the Roboto docs
 
-Read this before fetching anything. It says which page answers which kind of question, so you fetch one page instead of several. Page paths are relative to `https://www.roboto.ai/docs/`; pass them to `scripts/roboto_docs.py fetch <path>`, which prints the page's Markdown (the page URL plus `.md`). The page paths were checked against the site's `llms.txt` on 2026-11-12. If a path here returns an error, run `scripts/roboto_docs.py search <term>` and use what the live index says. The site also has four table-of-contents pages this map leaves out because they hold only links: `index`, `learn`, `reference`, and `roboql`.
+Read this before fetching anything. It says which page answers which kind of question, so you fetch one page instead of several. Page paths are relative to `https://www.roboto.ai/docs/`; pass them to `scripts/roboto_docs.py fetch <path>`, which prints the page's Markdown (the page URL plus `.md`). If a path here returns an error, run `scripts/roboto_docs.py search <term>` and use what the live index says. The site also has four table-of-contents pages this map leaves out because they hold only links: `index`, `learn`, `reference`, and `roboql`.
 
 ## How the site is organized
 
