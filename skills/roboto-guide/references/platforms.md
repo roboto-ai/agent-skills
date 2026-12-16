@@ -32,12 +32,12 @@ Python and the SDK accept forward slashes in Windows paths, so a script's argume
 
 ## Python, uv, and the CLI per platform
 
-The SDK needs Python 3.11 or newer; the docs script runs on 3.9 or newer. "The latest release" below is https://github.com/roboto-ai/roboto-python-sdk/releases/latest.
+The SDK needs Python 3.10 or newer; the docs script runs on 3.9 or newer. "The latest release" below is https://github.com/roboto-ai/roboto-python-sdk/releases/latest.
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| Python the system ships | 3.9 with the Xcode command line tools, too old for the SDK | Ubuntu 22.04 ships 3.10 (too old), Debian 12 ships 3.11, Ubuntu 24.04 ships 3.12; check `python3 --version` | none by default; `python` and `python3` typed at a prompt open the Microsoft Store until an interpreter is installed |
-| A new enough Python | `brew install python@3.12`, or let `uv` fetch one | the distribution's package for 3.11+, or `uv` | the python.org installer or `winget install Python.Python.3.12` (both add the `py` launcher), or `uv` |
+| Python the system ships | 3.9 with the Xcode command line tools, too old for the SDK | Ubuntu 22.04 ships 3.10, Debian 12 ships 3.11, Ubuntu 24.04 ships 3.12; check `python3 --version` | none by default; `python` and `python3` typed at a prompt open the Microsoft Store until an interpreter is installed |
+| A new enough Python | `brew install python@3.12`, or let `uv` fetch one | the distribution's package for 3.10+, or `uv` | the python.org installer or `winget install Python.Python.3.12` (both add the `py` launcher), or `uv` |
 | `uv` | `brew install uv` or `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
 | `roboto` CLI | `brew install roboto-ai/tap/roboto`, or the `roboto-macos-aarch64` / `roboto-macos-x86_64` binary from the latest release, made executable and placed on `PATH` | the `.deb` from the latest release installed with `apt`, or the `roboto-linux-<arch>` binary made executable and placed on `PATH` | `roboto-windows-x86_64.exe` from the latest release, placed in a folder on `PATH` |
 | Upgrade the CLI | `brew upgrade roboto`, or replace the binary | install the new `.deb`, or replace the binary | replace the `.exe` |

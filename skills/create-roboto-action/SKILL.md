@@ -23,7 +23,7 @@ This skill does not know which agent is reading it, so it names the four capabil
 - **Run shell commands** and read their output.
 - **Read and write files.**
 - **Hold a back-and-forth with the user.** Phase 1 is an interview.
-- **Fetch a web page.** This is how you check SDK signatures against `docs.roboto.ai` before the project exists. Without it, say so and use the fallback described under Ground truth.
+- **Fetch a web page.** This is how you check SDK signatures against the Roboto docs (`www.roboto.ai/docs`) before the project exists. Without it, say so and use the fallback described under Ground truth.
 
 Nothing beyond that. No plugins, no external tool servers (such as MCP servers), no sub-agents, no symbol-level code intelligence. Where a step below reads like it names a specific tool, it names the capability; use whatever your harness provides for it.
 
@@ -45,7 +45,7 @@ The four sources below form a ladder, rung 1 the highest authority. Consult them
 |---|---|---|---|
 | 1 | The SDK installed in the action's own venv | `.venv/bin/python -c "import roboto, inspect; print(inspect.signature(roboto.InvocationContext.get_input))"`, or read its source under `.venv/lib/python*/site-packages/roboto/` | Highest authority after Phase 2: it is the code that will run |
 | 2 | The generated `DEVELOPING.md` | Read it in the project root | Rendered from the template on every scaffold, so it matches the project you just created. It explains the workflow, names SDK members, and links their reference pages, but prints no signatures, so it settles how to do something, never a signature's exact shape |
-| 3 | `docs.roboto.ai` | Fetch the durable URLs listed in `references/action-api.md` | The pre-scaffold authority, and the source for worked examples |
+| 3 | The Roboto docs (`www.roboto.ai/docs`) | Fetch the durable URLs listed in `references/action-api.md` | The pre-scaffold authority, and the source for worked examples |
 | 4 | `references/action-api.md` | Read it | Lowest authority: a pre-scaffold map for running the interview, not a citation |
 
 Before Phase 2 there is no venv, so rung 3 leads. After Phase 2, rung 1 leads.
