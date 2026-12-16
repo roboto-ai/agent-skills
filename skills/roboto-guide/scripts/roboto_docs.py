@@ -58,6 +58,7 @@ Standard library only. Runs on Python 3.9 or newer.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import pathlib
@@ -151,26 +152,36 @@ def http_get(url: str, timeout: float = 30.0) -> bytes:
         return response.read()
 
 
-def cached_text(filename: str, url: str, refresh: bool = False, timeout: float = 60.0) -> str:
+def cached_text(filename: str, url: str, refresh: bool = False, timeout: float = 60.0, valid=None) -> str:
     """Return ``url``'s body, kept at ``cache_dir()/filename`` for 24 hours.
 
     The file is downloaded again when it is absent, older than
-    INVENTORY_MAX_AGE_SECONDS, or ``refresh`` is true. When a download fails
-    and a cached copy exists, the copy is used with a warning.
+    INVENTORY_MAX_AGE_SECONDS, or ``refresh`` is true. When a download fails,
+    or returns a body ``valid`` rejects (an HTML block page, say), a cached
+    copy is used with a warning, and nothing is written.
     """
     path = cache_dir() / filename
     if path.is_file() and not refresh and (time.time() - path.stat().st_mtime) <= INVENTORY_MAX_AGE_SECONDS:
         return path.read_text(encoding="utf-8")
     try:
         raw = http_get(url, timeout=timeout)
-    except (urllib.error.URLError, OSError) as exc:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
         if path.is_file():
             print(f"warning: could not download {url} ({exc}); using the copy at {path}", file=sys.stderr)
             return path.read_text(encoding="utf-8")
         raise SystemExit(f"error: could not download {url}: {exc}")
     text = raw.decode("utf-8", errors="replace")
+    if valid and not valid(text):
+        if path.is_file():
+            print(f"warning: {url} returned an unexpected body; using the copy at {path}", file=sys.stderr)
+            return path.read_text(encoding="utf-8")
+        raise SystemExit(f"error: {url} returned an unexpected body (not cached); try again later")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    # Write beside the cache and rename into place, so a run killed mid-write
+    # or a parallel reader never sees a partial file.
+    partial = path.with_name(f"{path.name}.{os.getpid()}.partial")
+    partial.write_text(text, encoding="utf-8")
+    os.replace(partial, path)
     return text
 
 
@@ -194,8 +205,9 @@ def page_url(path: str) -> str:
 
 
 def slugify(text: str) -> str:
-    """The id Blume gives a heading: lowercase, punctuation dropped, spaces to ``-``."""
-    text = re.sub(r"[`*_\[\]()]", "", text).strip().lower()
+    """The id Blume gives a heading: lowercase, punctuation but ``_`` dropped, spaces to ``-``."""
+    text = re.sub(r"\\(.)", r"\1", text)  # Markdown escapes: ``lerobot\_names``
+    text = re.sub(r"[`*\[\]()]", "", text).strip().lower()
     text = re.sub(r"[^\w\s-]", "", text)
     return re.sub(r"\s", "-", text)
 
@@ -217,9 +229,10 @@ def headings(lines: list[str]) -> list[tuple[int, int, str, str]]:
 
     The anchor is the heading's explicit id when it has one
     (``### Topic [#topics-section]``, which the id is dropped from the text
-    of), and its slug otherwise.
+    of), and its slug otherwise, numbered from ``-1`` when it repeats.
     """
     found = []
+    seen: dict[str, int] = {}
     in_fence = False
     for index, line in enumerate(lines):
         if FENCE.match(line):
@@ -233,7 +246,16 @@ def headings(lines: list[str]) -> list[tuple[int, int, str, str]]:
             explicit = HEADING_ID.search(text)
             if explicit:
                 text = text[: explicit.start()]
-            found.append((index, len(match.group(1)), text, explicit.group(1) if explicit else slugify(text)))
+            if explicit:
+                anchor = explicit.group(1)
+            else:
+                # The site numbers a repeated slug: basic-fields, basic-fields-1, ...
+                anchor = slugify(text)
+                count = seen.get(anchor, 0)
+                seen[anchor] = count + 1
+                if count:
+                    anchor = f"{anchor}-{count}"
+            found.append((index, len(match.group(1)), text, anchor))
     return found
 
 
@@ -254,7 +276,7 @@ def load_pages(refresh: bool = False) -> dict[str, tuple[str, str]]:
     """
     global _PAGES
     if _PAGES is None:
-        full = cached_text("llms-full.txt", LLMS_FULL_URL, refresh=refresh, timeout=120.0)
+        full = cached_text("llms-full.txt", LLMS_FULL_URL, refresh=refresh, timeout=120.0, valid=lambda t: "\nSource: " + BASE_URL.rstrip("/") in t)
         _PAGES = {path: (title, "\n".join(body)) for title, path, body in split_full_pages(full)}
     return _PAGES
 
@@ -271,6 +293,15 @@ def sdk_modules(refresh: bool = False) -> dict[str, str]:
 _SYMBOLS: dict[str, dict[str, str]] | None = None
 
 
+def symbol_entries(raw: str) -> list | None:
+    """The ``symbols`` list of an ``objects.json`` body, or None when it is not one."""
+    try:
+        entries = json.loads(raw)["symbols"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return entries if isinstance(entries, list) else None
+
+
 def load_symbols(refresh: bool = False) -> dict[str, dict[str, str]]:
     """Map every SDK symbol's import name to its ``objects.json`` entry.
 
@@ -280,11 +311,10 @@ def load_symbols(refresh: bool = False) -> dict[str, dict[str, str]]:
     """
     global _SYMBOLS
     if _SYMBOLS is None:
-        raw = cached_text("objects.json", SYMBOLS_URL, refresh=refresh)
-        try:
-            entries = json.loads(raw)["symbols"]
-        except (ValueError, KeyError) as exc:
-            raise SystemExit(f"error: {SYMBOLS_URL} is not the symbol index this script expects ({exc})")
+        raw = cached_text("objects.json", SYMBOLS_URL, refresh=refresh, valid=symbol_entries)
+        entries = symbol_entries(raw)
+        if entries is None:
+            raise SystemExit(f"error: the cached {SYMBOLS_URL} is not the symbol index this script expects; rerun with --refresh")
         _SYMBOLS = {entry["name"]: entry for entry in entries}
     return _SYMBOLS
 
@@ -322,7 +352,12 @@ def load_index(refresh: bool = False) -> list[tuple[str, str, str, str]]:
     ``doc`` rows only; the ``restapi`` subcommand covers them in detail.
     """
     rows: list[tuple[str, str, str, str]] = []
-    symbols = load_symbols(refresh=refresh)
+    try:
+        symbols = load_symbols(refresh=refresh)
+    except SystemExit as exc:
+        # Page and CLI search do not need the SDK index; search without it.
+        print(f"warning: {str(exc).removeprefix('error: ')}; SDK symbols other than modules are left out", file=sys.stderr)
+        symbols = {}
     for name, entry in symbols.items():
         rows.append((name, entry["kind"], entry["url"], entry.get("alias_of") or name))
     # A module page objects.json lists under another kind (or not at all)
@@ -401,6 +436,8 @@ def moved_page(path: str) -> str | None:
     the same section with the same last segment is taken as the new home.
     """
     live = set(load_pages())
+    if path == "restapi":  # the Sphinx site's Redoc page, restapi.html
+        return RESTAPI_PAGE
     if path.endswith("/index") and path[: -len("/index")] in live:
         return path[: -len("/index")]
     leaf = path.rsplit("/", 1)[-1]
@@ -423,7 +460,7 @@ def fetch_markdown(path: str, follow_moves: bool = True) -> tuple[str, str, str]
     url = page_url(path) + ".md" if path != "index" else BASE_URL + "index.md"
     try:
         raw = http_get(url).decode("utf-8", errors="replace")
-    except (urllib.error.URLError, OSError) as exc:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
         moved = moved_page(path) if follow_moves else None
         if moved:
             print(f"note: {path} is now {moved}; using that page", file=sys.stderr)
@@ -501,7 +538,10 @@ def resolve_target(target: str, refresh: bool) -> tuple[str, str]:
         # Sphinx anchored SDK symbols by full name; Blume does too, but on the
         # defining module's page, which may differ from the old page.
         if re.fullmatch(r"roboto(\.\w+)+", anchor):
-            return resolve_python_name(anchor, refresh)
+            try:
+                return resolve_python_name(anchor, refresh)
+            except SystemExit:
+                pass  # not in the index (renamed or removed): print the page instead
         return path, anchor
     if target == "roboto" or target.startswith("roboto "):
         words = target.split()
@@ -513,7 +553,7 @@ def resolve_target(target: str, refresh: bool) -> tuple[str, str]:
     # A dotted name with no slash is a Python name, not a page path.
     if "." in page and "/" not in page and not page.endswith((".md", ".html")):
         path, symbol = resolve_python_name(page, refresh)
-        return path, symbol or anchor
+        return path, anchor or symbol
     return page_path(page), anchor
 
 
