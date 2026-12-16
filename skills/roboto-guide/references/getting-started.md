@@ -61,7 +61,7 @@ roboto users whoami
 
 ## 4. Install the Python SDK
 
-Use Python 3.11 or newer and a virtual environment; installing into the system Python is the most common cause of failures.
+Use Python 3.10 or newer and a virtual environment; installing into the system Python is the most common cause of failures.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate     # Windows: python -m venv .venv && .venv\Scripts\activate

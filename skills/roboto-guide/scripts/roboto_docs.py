@@ -121,6 +121,8 @@ SDK_GROUP_HEADINGS = {"Module Contents", "Package Contents", "Submodules"}
 
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
+# An explicit heading id, written after the heading text: ``### Topic [#topics-section]``.
+HEADING_ID = re.compile(r"\s*\[#([\w-]+)\]$")
 # A property or attribute in an SDK page: ``- **Dataset.created** (`type`): ...``.
 ATTRIBUTE_BULLET = re.compile(r"^- \*\*([A-Za-z_][\w.]*)\*\*")
 # A REST operation in reference/rest-api.md:
@@ -210,8 +212,13 @@ def strip_frontmatter(markdown: str) -> tuple[str, str]:
     return title, markdown
 
 
-def headings(lines: list[str]) -> list[tuple[int, int, str]]:
-    """(line index, level, text) of every Markdown heading outside fenced code."""
+def headings(lines: list[str]) -> list[tuple[int, int, str, str]]:
+    """(line index, level, text, anchor) of every Markdown heading outside fenced code.
+
+    The anchor is the heading's explicit id when it has one
+    (``### Topic [#topics-section]``, which the id is dropped from the text
+    of), and its slug otherwise.
+    """
     found = []
     in_fence = False
     for index, line in enumerate(lines):
@@ -222,7 +229,11 @@ def headings(lines: list[str]) -> list[tuple[int, int, str]]:
             continue
         match = HEADING.match(line)
         if match:
-            found.append((index, len(match.group(1)), match.group(2)))
+            text = match.group(2)
+            explicit = HEADING_ID.search(text)
+            if explicit:
+                text = text[: explicit.start()]
+            found.append((index, len(match.group(1)), text, explicit.group(1) if explicit else slugify(text)))
     return found
 
 
@@ -326,15 +337,14 @@ def load_index(refresh: bool = False) -> list[tuple[str, str, str, str]]:
         url = page_url(path)
         if path == CLI_SECTION or path.startswith(CLI_SECTION + "/"):
             rows.append((title, "cli", url, title))
-            for _, level, text in headings(body):
+            for _, level, text, anchor in headings(body):
                 if level == 2 and text.startswith("roboto "):
-                    rows.append((text, "cli", f"{url}#{slugify(text)}", text))
+                    rows.append((text, "cli", f"{url}#{anchor}", text))
         else:
             rows.append((path, "doc", url, title))
             if not path.startswith(REST_SECTION):
-                for _, level, text in headings(body):
+                for _, level, text, anchor in headings(body):
                     if level in (2, 3):
-                        anchor = slugify(text)
                         rows.append((f"{path}#{anchor}", "label", f"{url}#{anchor}", text))
     return rows
 
@@ -429,9 +439,9 @@ def fetch_markdown(path: str, follow_moves: bool = True) -> tuple[str, str, str]
     return url, title, body
 
 
-def heading_ids(path: str, title: str, text: str) -> set[str]:
-    """Every anchor a heading answers to: its slug, and on SDK pages the symbol's full name."""
-    ids = {slugify(text), text}
+def heading_ids(path: str, title: str, text: str, anchor: str) -> set[str]:
+    """Every anchor a heading answers to: its own, its slug, and on SDK pages the symbol's full name."""
+    ids = {anchor, slugify(text), text}
     if path.startswith(SDK_SECTION) and text not in SDK_GROUP_HEADINGS:
         ids.add(sdk_symbol_name(title, text))
     return ids
@@ -446,9 +456,9 @@ def cut_section(path: str, title: str, body: str, anchor: str) -> str | None:
     """
     lines = body.splitlines()
     found = headings(lines)
-    for n, (index, level, text) in enumerate(found):
-        if anchor in heading_ids(path, title, text):
-            end = next((i for i, lvl, _ in found[n + 1:] if lvl <= level), len(lines))
+    for n, (index, level, text, own) in enumerate(found):
+        if anchor in heading_ids(path, title, text, own):
+            end = next((i for i, lvl, _, _ in found[n + 1:] if lvl <= level), len(lines))
             return "\n".join(lines[index:end]).strip()
     if path.startswith(SDK_SECTION):
         for index, line in enumerate(lines):
@@ -596,9 +606,9 @@ def cmd_env(args: argparse.Namespace) -> int:
         print(f"shell:          {os.environ.get('SHELL', 'unknown')}")
 
     major, minor = sys.version_info[:2]
-    sdk_ok = (major, minor) >= (3, 11)
+    sdk_ok = (major, minor) >= (3, 10)
     print(f"python:         {platform.python_version()} at {sys.executable}")
-    print("                " + ("new enough for the roboto SDK (3.11+)" if sdk_ok else "too old for the roboto SDK, which needs 3.11+; use uv or a newer interpreter for scripts"))
+    print("                " + ("new enough for the roboto SDK (3.10+)" if sdk_ok else "too old for the roboto SDK, which needs 3.10+; use uv or a newer interpreter for scripts"))
     if windows:
         launcher = "py -3" if shutil.which("py") else "python"
         print(f"launcher:       use `{launcher}` where the skill says `python3`")
@@ -640,7 +650,7 @@ def cmd_env(args: argparse.Namespace) -> int:
     elif sdk_ok:
         print("runner:         none yet; build the fallback environment (references/sdk-cookbook.md, \"Without uv\") or install uv")
     else:
-        print("runner:         none; this Python cannot host the SDK, so install uv or a Python 3.11+ first (references/platforms.md)")
+        print("runner:         none; this Python cannot host the SDK, so install uv or a Python 3.10+ first (references/platforms.md)")
     return 0
 
 
