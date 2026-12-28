@@ -2,7 +2,7 @@
 
 Maps the evidence from SKILL.md Phase 1 (the last status reached, the terminal detail, and the log section it points to) to a fault domain and the check that confirms it. SKILL.md Phase 2 reads it.
 
-Every log message quoted below was checked against the SDK release recorded as `verified-sdk` in the `metadata` block of `SKILL.md` by reading its `roboto/action_runtime` source, which the setup step and `InvocationContext` run, and every Python action limit by reading https://www.roboto.ai/docs/learn/python-actions, on the date recorded as `verified-on`. The `output_handler` message and the status details are observed platform behavior on that date. A newer release can change any of it: re-check what you use against source 1 of SKILL.md's "Sources, in order of authority". Where this file and a live source disagree, the live source wins.
+Every log message quoted below was checked against the SDK release recorded as `verified-sdk` in the `metadata` block of `SKILL.md` by reading its `roboto/action_runtime` source, which the setup step and `InvocationContext` run, on the date recorded as `verified-on`. The Python action limits were checked on that date too. The `output_handler` message and the status details are observed platform behavior on that date. A newer release can change any of it: re-check what you use against source 1 of SKILL.md's "Sources, in order of authority". Where this file and a live source disagree, the live source wins.
 
 ## Step 1: Is there a verdict?
 

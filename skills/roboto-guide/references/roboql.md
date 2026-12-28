@@ -1,6 +1,6 @@
 # RoboQL quick reference
 
-RoboQL is the query language for searching datasets, files, topics, message paths, events, collections, and sessions in Roboto. This file condenses the three pages under https://docs.roboto.ai/roboql/ (`roboql/overview`, `roboql/fields`, `roboql/example_queries`) so you can write a first query without fetching them. The field lists were copied from the live docs on the date recorded as `verified-on` in the `metadata` block of `SKILL.md`. When a query fails on a field name, fetch `roboql/fields` with `scripts/roboto_docs.py` and trust that page.
+RoboQL is the query language for searching datasets, files, topics, message paths, events, collections, and sessions in Roboto. This file condenses the three pages under https://www.roboto.ai/docs/roboql/ (`roboql/overview`, `roboql/fields`, `roboql/example_queries`) so you can write a first query without fetching them. The field lists were copied from the live docs on the date recorded as `verified-on` in the `metadata` block of `SKILL.md`. When a query fails on a field name, fetch `roboql/fields` with `scripts/roboto_docs.py` and trust that page.
 
 ## Where RoboQL runs
 

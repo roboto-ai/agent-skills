@@ -52,7 +52,7 @@ Some requests sound like this one and are not. Say so and stop for each:
 
 - Work that no action performs yet belongs to the `create-roboto-action` skill.
 - Ingesting every file of a format as it is uploaded is the job of an org's ingestion rules (experimental, set up by an org admin, each owning its own trigger); an action for a format Roboto cannot read yet belongs to the `create-roboto-ingestion-action` skill.
-- Starting an agent or posting to Slack uses a `start_agent` or `send_slack_message` target, which this skill does not build; the `roboto-guide` skill writes that command.
+- Starting an agent, posting to Slack or notifying people uses a `start_agent`, `send_slack_message` or `notify_people` target, which this skill does not build; the `roboto-guide` skill writes that command.
 - Why an existing trigger did or did not fire is a `roboto triggers dry-run` question for the `roboto-guide` skill, and a failed invocation belongs to the `debug-roboto-invocation` skill. Changing a trigger once that cause is known is this skill's job: `trigger.py` updates a trigger in place.
 
 ## Sources, in order of authority

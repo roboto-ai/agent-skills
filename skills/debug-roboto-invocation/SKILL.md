@@ -55,7 +55,7 @@ Three sources outrank every file in this skill. They are numbered by authority: 
 | Source | What | How | Answers |
 |---|---|---|---|
 | 1 | The latest released SDK and CLI, resolved fresh from PyPI | `uv run --no-project --isolated --refresh-package roboto --with 'roboto[analytics]' python -c "import inspect, roboto; print(inspect.signature(roboto.Invocation.query))"`; for CLI flags, `uv run --no-project --isolated --refresh-package roboto --with roboto python -m roboto.cli invocations logs --help` | Exact signatures, enum members, docstrings, CLI flags |
-| 2 | The Roboto docs at www.roboto.ai/docs | Fetch `https://www.roboto.ai/docs/<path>.md`; see "Docs lookups" | The invocation lifecycle, Python actions, compute options, triggers |
+| 2 | The Roboto docs at www.roboto.ai/docs | Fetch `https://www.roboto.ai/docs/<path>.md`; see "Docs lookups" | The invocation lifecycle, compute options, triggers |
 | 3 | The SDK CHANGELOG and GitHub releases | Fetch https://raw.githubusercontent.com/roboto-ai/roboto-python-sdk/refs/heads/main/CHANGELOG.md and https://api.github.com/repos/roboto-ai/roboto-python-sdk/releases/latest | Which release added or changed a behavior; the latest version number |
 
 Every lookup of the latest release runs with `--no-project --isolated`, so that a `uv run` started inside a Python project or virtual environment neither uses the `roboto` installed there (an older pinned release, for example) nor writes a `uv.lock` into the project, and with `--refresh-package roboto`, so that it does not reuse PyPI's answer from up to ten minutes earlier and miss a new release.

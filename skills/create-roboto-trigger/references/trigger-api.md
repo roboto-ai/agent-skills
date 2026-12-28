@@ -28,7 +28,7 @@ A trigger is a firing source, an optional condition, and one or more targets. Im
 |---|---|---|
 | Firing source | `EventSubscription(events=[...], once_per=...)` or `Schedule(cron="0 9 * * 1")` | `Trigger.create` also takes the shorthands `events=` with `once_per=`, or `schedule=`; exactly one source |
 | Condition | `roboto.query.Condition` or `ConditionGroup` | JSON form `{"field": "dataset.tags", "comparator": "CONTAINS", "value": "x"}`, or `{"operator": "AND", "conditions": [...]}` |
-| Targets | `InvokeActionTarget` (this skill), `StartAgentTarget`, `SendSlackMessageTarget` | Discriminated on `type`; each `target_id` is unique in the trigger |
+| Targets | `InvokeActionTarget` (this skill), `StartAgentTarget`, `SendSlackMessageTarget`, `NotifyPeopleTarget` | Discriminated on `type`; each `target_id` is unique in the trigger |
 | Name | `str` | Letters, digits, `_` and `-`; at most 256 characters |
 
 Triggered work runs as the organization's service user, not as the person who saved the trigger.

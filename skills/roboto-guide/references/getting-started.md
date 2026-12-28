@@ -3,7 +3,7 @@
 This reference gives the onboarding path from nothing to a first ingested log, in the order a new user needs it. It was copied from the SDK README, the Get Started pages, and the user guides on the date recorded as `verified-on` in the `metadata` block of `SKILL.md`. The README changes with each SDK release and the docs pages change on their own schedule, so before you give install steps, fetch the README and confirm the commands still match:
 
 - SDK README (install commands, extras, CLI binaries): https://raw.githubusercontent.com/roboto-ai/roboto-python-sdk/refs/heads/main/README.md
-- Docs pages, via `scripts/roboto_docs.py fetch`: `getting-started/account`, `getting-started/programmatic-access`, and the `user-guides/get-started-ros` or `user-guides/get-started-px4` page that matches the user's log format.
+- Docs pages, via `scripts/roboto_docs.py fetch`: `getting-started/account`, `getting-started/programmatic-access`, and the `user-guides/working-with-ros-logs/get-started-ros` or `user-guides/working-with-px4-logs/get-started-px4` page that matches the user's log format.
 
 Before answering, ask two questions if the user has not already answered them: which operating system they use, and whether they want the CLI, the Python SDK, or both. A user who only wants to upload and run actions needs the CLI. A user who wants to analyze topic data in Python needs the SDK.
 
@@ -61,7 +61,7 @@ roboto users whoami
 
 ## 4. Install the Python SDK
 
-Use Python 3.11 or newer and a virtual environment; installing into the system Python is the most common cause of failures.
+Use Python 3.10 or newer and a virtual environment; installing into the system Python is the most common cause of failures.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate     # Windows: python -m venv .venv && .venv\Scripts\activate
@@ -105,7 +105,7 @@ roboto invocations logs --tail iv_xxx
 
 `--file-path` takes a dataset-relative path or glob and can be repeated. The Hub ingestion actions have no required parameters.
 
-The `user-guides/get-started-ros` and `user-guides/get-started-px4` pages walk through this with screenshots. `user-guides/trigger-ros` and `user-guides/trigger-px4` cover setting up the trigger so later uploads ingest automatically.
+The `user-guides/working-with-ros-logs/get-started-ros` and `user-guides/working-with-px4-logs/get-started-px4` pages walk through this with screenshots. `user-guides/working-with-ros-logs/trigger-ros` and `user-guides/working-with-px4-logs/trigger-px4` cover setting up the trigger so later uploads ingest automatically.
 
 Users in more than one organization need `--org og_xxx` on `create`, `invoke`, and `actions search` (or `ROBOTO_ORG_ID` in the environment); `roboto users orgs` lists their organizations.
 
@@ -139,4 +139,4 @@ Then run `/mcp` inside Claude Code (or `claude mcp login roboto`) to finish the 
 
 ## Where to get help
 
-The docs are at https://docs.roboto.ai. Email info@roboto.ai, or join the community Discord linked from the SDK README.
+The docs are at https://www.roboto.ai/docs. Email info@roboto.ai, or join the community Discord linked from the SDK README.

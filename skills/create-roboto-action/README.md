@@ -22,7 +22,7 @@ Claude Code takes the command name from the directory rather than the frontmatte
 
 ## Requirements
 
-Your agent must be able to run shell commands, read and write files, and hold a back-and-forth with you, since the first phase is an interview. Fetching web pages is recommended: it is how the skill checks SDK signatures against `docs.roboto.ai` before the project is scaffolded. Without it, the skill asks you to paste documentation pages rather than guess. The skill needs no plugins, external tool servers (such as MCP servers), or sub-agents.
+Your agent must be able to run shell commands, read and write files, and hold a back-and-forth with you, since the first phase is an interview. Fetching web pages is recommended: it is how the skill checks SDK signatures against the [Roboto docs](https://www.roboto.ai/docs) before the project is scaffolded. Without it, the skill asks you to paste documentation pages rather than guess. The skill needs no plugins, external tool servers (such as MCP servers), or sub-agents.
 
 Your machine must have Docker running, since local invocation builds and runs a container; the `roboto` CLI on `PATH`; Roboto credentials, either a personal access token in `~/.roboto/config.json` or `ROBOTO_API_KEY` in the environment; and network access to GitHub, since the scaffolder downloads its project template from there. The skill runs on macOS and Linux; Windows is untested.
 
@@ -57,7 +57,7 @@ On an agent without slash commands, point it at `create-roboto-action/SKILL.md` 
 
 ## Staying current with the SDK
 
-Every SDK call must be confirmed against a live source in the same session; the agent's memory and the skill's bundled reference do not count. A precedence ladder orders the sources: the SDK installed in the action's own venv, then the scaffold's generated `DEVELOPING.md`, then `docs.roboto.ai`. The bundled `references/action-api.md` sits at the bottom by design: it exists to run the interview and to tell the agent what to look up, not to be cited. The generated `SPEC.md` records the SDK version consulted, so a later reader knows which version of the SDK's API the action was built against.
+Every SDK call must be confirmed against a live source in the same session; the agent's memory and the skill's bundled reference do not count. A precedence ladder orders the sources: the SDK installed in the action's own venv, then the scaffold's generated `DEVELOPING.md`, then the Roboto docs at `www.roboto.ai/docs`. The bundled `references/action-api.md` sits at the bottom by design: it exists to run the interview and to tell the agent what to look up, not to be cited. The generated `SPEC.md` records the SDK version consulted, so a later reader knows which version of the SDK's API the action was built against.
 
 ## `--yolo`
 

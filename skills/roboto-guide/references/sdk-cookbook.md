@@ -13,7 +13,7 @@ Do not depend on whichever `roboto` is already installed. Declare the dependency
 ```python
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.10"
 # dependencies = ["roboto[analytics]"]
 # ///
 """One-line statement of what this script does."""
@@ -35,10 +35,10 @@ Every script starts with the `warnings` lines. Newer APIs, sessions and session 
 
 ### Without uv
 
-The inline metadata block is a comment, so the same file runs under any Python 3.11 or newer interpreter that has the SDK installed. Build one environment for the session and use its interpreter wherever SKILL.md says `uv run`, for signature checks and scripts alike:
+The inline metadata block is a comment, so the same file runs under any Python 3.10 or newer interpreter that has the SDK installed. Build one environment for the session and use its interpreter wherever SKILL.md says `uv run`, for signature checks and scripts alike:
 
 ```bash
-python3 --version                                                           # must be 3.11 or newer; see below
+python3 --version                                                           # must be 3.10 or newer; see below
 python3 -m venv ~/.cache/roboto-guide/venv                                  # Windows: py -3 -m venv %LOCALAPPDATA%\roboto-guide\venv
 ~/.cache/roboto-guide/venv/bin/pip install --upgrade 'roboto[analytics]'    # --upgrade is what --refresh-package roboto does under uv
 ~/.cache/roboto-guide/venv/bin/python -c "import inspect, roboto; print(inspect.signature(roboto.Dataset.upload_file))"
@@ -47,7 +47,7 @@ python3 -m venv ~/.cache/roboto-guide/venv                                  # Wi
 
 On Windows the environment lives under `%LOCALAPPDATA%\roboto-guide\venv` and the interpreter is `Scripts\python.exe`; `references/platforms.md` gives the PowerShell and cmd forms of every line above. Rerun the `pip install --upgrade` line at the start of each session so the environment tracks the latest release.
 
-If the system Python is older than 3.11, `uv` is the shortest path, because it downloads a suitable interpreter on first use. The installers are listed at https://docs.astral.sh/uv/getting-started/installation/: `curl -LsSf https://astral.sh/uv/install.sh | sh` on Linux and macOS, `brew install uv` with Homebrew, `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"` on Windows, or `pip install uv` and `pipx install uv` anywhere. Confirm with `uv --version`.
+If the system Python is older than 3.10, `uv` is the shortest path, because it downloads a suitable interpreter on first use. The installers are listed at https://docs.astral.sh/uv/getting-started/installation/: `curl -LsSf https://astral.sh/uv/install.sh | sh` on Linux and macOS, `brew install uv` with Homebrew, `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"` on Windows, or `pip install uv` and `pipx install uv` anywhere. Confirm with `uv --version`.
 
 Extras, from the README:
 

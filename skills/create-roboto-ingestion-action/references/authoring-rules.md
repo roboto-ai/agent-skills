@@ -34,7 +34,7 @@ Each rule below names either a failure mode that keeps an ingestion action from 
 
 ## Packaging
 
-14. **Size compute against the largest expected file.** The sample is small. A DataFrame holds a whole stream in memory, and the DataFrame path writes a Parquet copy to local disk, so ask for the largest real recording and set `compute_requirements` for it. The template's defaults are 512 vCPU units (0.5 vCPU), 1024 MiB of memory, and 21 GiB of storage; an under-sized container fails partway through a long file. Build a container action, not one of the Python actions the docs also describe: those do not download input files and have a fixed 2 GiB of memory.
+14. **Size compute against the largest expected file.** The sample is small. A DataFrame holds a whole stream in memory, and the DataFrame path writes a Parquet copy to local disk, so ask for the largest real recording and set `compute_requirements` for it. The template's defaults are 512 vCPU units (0.5 vCPU), 1024 MiB of memory, and 21 GiB of storage; an under-sized container fails partway through a long file. Build a container action, not a Python action: those do not download input files and have a fixed 2 GiB of memory.
 
 15. **Declare dependencies where the container installs them.** The Dockerfile installs `pyproject.toml`'s runtime dependencies; a parser library left in the `dev` extra imports in local tests and raises `ImportError` in the container. A library that links a system package needs that package in the Dockerfile's `apt-get` block, or it fails only in the container.
 

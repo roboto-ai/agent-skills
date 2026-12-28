@@ -11,7 +11,6 @@ These paths are stable; prefer them over search results.
 | Resource | URL |
 |---|---|
 | Actions, invocations, and triggers | https://www.roboto.ai/docs/learn/actions |
-| Python actions (runtime contract, compute, network) | https://www.roboto.ai/docs/learn/python-actions |
 | Compute options | https://www.roboto.ai/docs/learn/compute |
 | `roboto invocations` CLI | https://www.roboto.ai/docs/reference/cli/invocations |
 | `roboto actions` CLI | https://www.roboto.ai/docs/reference/cli/actions |
