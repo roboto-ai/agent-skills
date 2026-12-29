@@ -69,6 +69,7 @@ Read this before fetching anything. It says which page answers which kind of que
 | `user-guides/use-roboto-mcp-server` | Use the Roboto MCP Server | Per-client setup for `mcp.roboto.ai` |
 | `user-guides/connect-mcp-servers` | Connect MCP Servers to Roboto | Adding third-party MCP servers to Roboto's agents |
 | `user-guides/use-roboto-in-slack` | Use Roboto in Slack | Connecting a Slack workspace to an organization, linking your Slack account, asking Roboto from a channel, and approving channels for agents to post into |
+| `user-guides/send-platform-events-to-your-server` | Send Platform Events to Your Server | Registering an outgoing webhook, checking its signature in Python or Node, using it as a trigger target, retries, resending and replacing the signing secret |
 
 ## RoboQL
 

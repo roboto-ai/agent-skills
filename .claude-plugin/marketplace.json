@@ -1,0 +1,6 @@
+{
+  "name": "roboto-ai",
+  "owner": { "name": "Roboto Technologies, Inc." },
+  "description": "Roboto's plugin for Claude Code.",
+  "plugins": [{ "name": "roboto", "source": "./" }]
+}

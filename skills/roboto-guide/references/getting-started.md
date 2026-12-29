@@ -131,6 +131,8 @@ From here, `learn/concepts` explains the entities, `roboql/overview` explains se
 
 The hosted Roboto MCP server lets Claude Code, Claude Desktop, Cursor, Codex, VS Code, and other MCP clients search and analyze the user's data in conversation. It acts as the signed-in user. Its tools do not modify or delete existing data; the few that write add new records (visualizer layouts and workspaces, thread forks). The one exception is sending a message to a Roboto AI thread, which runs Roboto's AI as the user and can do anything AI Chat can.
 
+In Claude Code, the Roboto plugin includes this connection. If it is not installed, install it with `/plugin install roboto --marketplace roboto-ai/agent-skills`, or add only the server:
+
 ```bash
 claude mcp add --transport http roboto https://mcp.roboto.ai/mcp
 ```

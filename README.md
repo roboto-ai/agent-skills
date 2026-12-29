@@ -4,7 +4,22 @@
 
 ## Install
 
-The [skills CLI](https://skills.sh) detects your agent (Claude Code, Cursor, and others) and installs skills into that agent's skills directory:
+### Claude Code
+
+The Roboto plugin installs every skill below and connects Claude Code to the [Roboto MCP server](https://www.roboto.ai/docs/user-guides/use-roboto-mcp-server), which searches and analyzes the data in your Roboto organizations. Inside Claude Code, run:
+
+```
+/plugin install roboto --marketplace roboto-ai/agent-skills
+```
+
+Then run `/mcp`, select the `roboto` server, and sign in to Roboto in your browser.
+
+- Claude Code keeps the plugin's skills apart from skills you installed another way, such as with `roboto setup` or the skills CLI, so installing both gives you two copies of each. To keep only the plugin's, delete the other copies from `~/.claude/skills`.
+- The plugin connects to `https://mcp.roboto.ai/mcp`. If your company runs a private Roboto deployment, install the skills with the skills CLI instead, and [add your deployment's MCP server](https://www.roboto.ai/docs/user-guides/use-roboto-mcp-server) yourself.
+
+### Other agents
+
+The [skills CLI](https://skills.sh) detects your agent (Cursor, Codex, and others) and installs the skills, without the MCP server, into that agent's skills directory:
 
 ```bash
 npx skills add roboto-ai/agent-skills

@@ -1,0 +1,19 @@
+{
+  "name": "roboto",
+  "displayName": "Roboto",
+  "description": "Search and analyze robot logs in Roboto, and build Roboto actions, triggers and ingestion from Claude Code.",
+  "author": { "name": "Roboto Technologies, Inc.", "url": "https://www.roboto.ai" },
+  "homepage": "https://www.roboto.ai",
+  "repository": "https://github.com/roboto-ai/agent-skills",
+  "license": "MPL-2.0",
+  "icon": "./.claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://www.roboto.ai/privacy/",
+  "termsOfServiceUrl": "https://www.roboto.ai/terms/",
+  "documentationUrl": "https://www.roboto.ai/docs/user-guides/use-roboto-mcp-server",
+  "mcpServers": {
+    "roboto": {
+      "type": "http",
+      "url": "https://mcp.roboto.ai/mcp"
+    }
+  }
+}
